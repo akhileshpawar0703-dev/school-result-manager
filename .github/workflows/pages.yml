@@ -32,6 +32,8 @@ jobs:
       - name: Build
         run: npm run build && touch www/.nojekyll
       - uses: actions/configure-pages@v5
+        with:
+          enablement: true
       - uses: actions/upload-pages-artifact@v3
         with:
           path: www
