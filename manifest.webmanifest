@@ -1,0 +1,13 @@
+{
+  "name": "School Result Manager | शाळा निकाल व्यवस्थापक",
+  "short_name": "Result Manager",
+  "description": "Student records and results for school teachers, with OCR marks scanning. English & Marathi.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f6fb",
+  "theme_color": "#1e3a8a",
+  "icons": [
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

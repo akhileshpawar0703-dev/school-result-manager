@@ -1,0 +1,21 @@
+{
+  "name": "school-result-manager",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Student records and results for school teachers – web app and Android app (English & Marathi)",
+  "license": "MIT",
+  "scripts": {
+    "build": "node scripts/build-www.mjs",
+    "android": "npm run build && npx cap sync android",
+    "apk": "npm run android && cd android && ./gradlew assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/share": "^9.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.0"
+  }
+}

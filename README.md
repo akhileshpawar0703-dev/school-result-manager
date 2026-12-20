@@ -1,0 +1,192 @@
+# School Result Manager | शाळा निकाल व्यवस्थापक
+
+A simple, professional web app for school teachers to manage student records and prepare exam results — in **English and Marathi**.
+
+Two platforms from one codebase:
+
+| | How to get it |
+|---|---|
+| 🌐 **Web app** | Opens in any browser (laptop, tablet, phone). Published automatically to GitHub Pages. Can be added to the phone home screen. |
+| 📱 **Android app** | `ResultManager.apk` on the **Releases** page, built automatically by GitHub Actions on every update. Works offline. |
+
+No server and no login: data stays on the device.
+
+![Results](docs/results.png)
+
+## Features
+
+**Sign in first, then the dashboard**
+- Welcome screen with language choice (English / मराठी) → **create account once**: name, school, date of birth, a 4-digit PIN.
+- Every time after: tap your name, type the PIN on a big number pad → straight to the dashboard.
+- Several teachers can share one computer or phone: each has their own classes and marks. A new teacher can reuse
+  the school student list already on that device.
+- Forgot PIN → confirm the date of birth → make a new PIN. 5 wrong tries → 30-second wait.
+- Optional "Keep me signed in on this device". Account menu (top right): change details, change PIN, switch teacher, sign out.
+- Data saved before sign-in existed moves into the first account automatically.
+
+**Student records**
+- **Two ways to upload a student list** (Excel, CSV or PDF):
+  - 🏫 *Whole school list (UDISE+)* – e.g. the UDISE+ *List of All Students*
+    (`Class | Section | Name | Gender | Father Name | Mother Name | Name As per AADHAAR`).
+    Students are **sorted into their classes automatically** (V – A, V – B, VI – A …).
+  - 👥 *One class list* – choose the class first, then upload the list of that class.
+- **School register (UDISE+)** – a separate page that keeps every UDISE+ detail of every student,
+  sorted by class with class buttons, search, a **student details page** (all UDISE+ fields + marks),
+  Excel export, and "make class list for marks" for chosen students. Class lists for marks are linked to it.
+- **Names in Marathi** – `AARAV SUNIL PATIL → आरव सुनील पाटील` automatically for the student, father and mother.
+  ~700 common Maharashtrian first names and surnames are built in; other names get a first guess using
+  Marathi spelling rules. Correct a name once and the app remembers the spelling for every student
+  ("use it for all"). Choose whether names are shown in Marathi or English (Settings).
+- PDF lists: columns found from the headings, wrapped names and headings joined, repeated headings skipped
+- Roll numbers: as in the list, A→Z, by surname, girls first or boys first; classes already in the app are
+  updated (no duplicates, nothing deleted); Undo after loading
+- Search, sort, add one or many students, tick several to delete / print, printable class list
+
+**Result pattern (Maharashtra CCE, fully customizable)**
+- Two **सत्र** per year (प्रथम सत्र, द्वितीय सत्र) – rename them or add more
+- Every subject is made of **parts**: आकारिक मूल्यमापन + संकलित मूल्यमापन → एकूण → श्रेणी
+- कला, कार्यानुभव, शारीरिक शिक्षण: only आकारिक → एकूण → श्रेणी
+- Ready-made patterns by standard (1–2: 70+30, 3–4: 60+40, 5–8: 50+50, 9–10: 20+80) and the usual subjects of each
+  standard; change any subject's parts, maximum marks, pass %, and whether it counts in the grand total
+- Maharashtra 9-point grades A-1 … E-2 (editable)
+
+**Class teacher and subject teachers – no settings needed**
+- After uploading the school list, one simple screen **"My classes & subjects"**: tap the class you are
+  class teacher of, and tap the subjects you teach in other classes. Only those class lists are made.
+- Any class whose role is not known yet asks once, in one line: *"Are you the class teacher of this class?"*
+  → **Yes** / **No, I teach some subjects** (tap the subjects).
+- From then on the app shows **only your classes** (with 👩‍🏫 class teacher / 📘 your subjects), marks entry
+  starts with big class cards, and subject teachers see only their subjects. "Change my classes" any time.
+- **Sharing (WhatsApp / email, no server):**
+  1. class teacher → *Send class to subject teachers* (students + subjects in one Excel file)
+  2. subject teacher → *Open a file from a teacher*, enters marks → *Send marks to class teacher*
+  3. class teacher opens that file → preview → the marks go straight into the full result (Undo possible)
+  - *Only subjects & marks pattern* can be shared with class teachers of other classes
+  - the files are normal, readable Excel files; a hidden sheet lets the app load them back exactly
+
+**Marks entry – simple steps**
+1. class 2. **सत्र** 3. **subject** and part (**आकारिक / संकलित**) 4. a way:
+- ⌨️ **One by one** – big Roll No and name; type the marks, press **Enter** → next Roll No, until the class is done.
+  `AB` for absent, Previous / Skip, jump to any roll, only-empty mode, read Roll No aloud, over-maximum refused.
+- 📄 **Upload file** – **PDF, Excel or CSV** with Roll No and marks (scanned PDFs read with the handwriting reader),
+  check list before saving, Undo. "Download a ready sheet" gives an Excel file with the class's roll numbers.
+- 📷 **Scan photo** – see below.
+- 📊 **All subjects table** – spreadsheet grid for one सत्र (parts + total + grade per subject).
+
+**Results, printing, exports**
+- **Full result**: two rows per student (one per सत्र), each subject = parts + एकूण + श्रेणी, then the term total,
+  %, grade and the result of the completed सत्र together; rank (optional); subject analysis per सत्र
+- **Print** (or *Save as PDF*) the result sheet on A4 / Legal / A3 landscape, and progress reports
+  (subjects × सत्र, one page per student)
+- **Mark lists**: choose subjects, सत्र and columns (आकारिक, संकलित, एकूण, श्रेणी) → Excel, PDF or Share
+- Full result as Excel with merged headings + an Analysis sheet
+
+**OCR – scan handwritten marks sheets**
+- Photograph a register page and the app reads **Roll No + marks** for every student
+- Understands tables with **repeating blocks across the page**, e.g.
+  `Roll | History | Geography | Roll | History | Geography | Roll | History | Geography`
+- Turns sideways photos upright automatically, removes the printed and hand-drawn lines, handles red and blue pen
+- Built-in **handwritten-digit reader** (a small neural network that runs in the browser, offline, nothing uploaded)
+- Uses the 1, 2, 3… order of roll numbers to fix misread rolls
+- Shows coloured boxes on the photo so you can see what was read; a review table highlights
+  uncertain values (yellow) and marks above the maximum (red) before anything is saved
+- Marathi digits (०-९) are read with Tesseract.js (best on neat, well-spaced writing)
+
+**Easy for every teacher**
+- First-time **setup wizard**: language → school → class → subjects → paste student names
+- Home screen with 4 big numbered steps that show what to do next
+- **Help (?) on every page**, with a 🔊 *Listen* button that reads it aloud
+- **A− / A+** bigger text, big buttons, bottom navigation bar on phones
+- **Add many students** at once by pasting names (roll numbers added automatically)
+- **Tick several students** (or Shift-click a range, or Select all) to delete, clear marks or print their report cards
+- Every delete has an **Undo** button; everything saves automatically
+
+**Other**
+- Full English / मराठी interface with one click
+- Backup to a file and restore (to move data to another device)
+- Works on mobile; can be installed as an app and opens offline after the first visit
+
+## Screenshots
+
+| Marks entry | Marathi interface | Report card |
+|---|---|---|
+| ![](docs/marks-entry.png) | ![](docs/dashboard-marathi.png) | ![](docs/report-card.png) |
+
+## How to use
+
+1. **Create your account** – name, school, date of birth and a 4-digit PIN (only once).
+2. **Upload the school list (UDISE+)** or **make one class yourself**, then tap your classes and subjects.
+3. **Students** – check names (Marathi names are made automatically), add or remove students.
+4. **Marks Entry** – type, paste from Excel, or use **Scan Marks (OCR)**.
+5. **Results** – check ranks and grades, then print or export.
+
+### Tips for OCR
+- One student per line: Roll No, then the marks of each subject. Several blocks side by side are fine.
+- In *Columns after Roll No*, pick the subjects in the same order as on the paper (e.g. History, Geography).
+- Set the correct maximum marks for the subjects, so impossible values are highlighted in red.
+- Use a dark pen and write digits clearly, with space between roll no and marks.
+- Take the photo straight from above, in good light, without shadows.
+- Always check the review table before saving. Handwriting recognition is helpful but not perfect.
+
+See [`docs/sample-marks-sheet.jpg`](docs/sample-marks-sheet.jpg) for a simple layout; register pages with several Roll | Subject blocks side by side work too.
+
+## Run it
+
+**Web app:** every push to `main` publishes it with GitHub Pages
+(*Settings → Pages → Source: GitHub Actions*). Or locally:
+
+```bash
+python3 -m http.server 8000      # open http://localhost:8000
+```
+
+**Android app:** every push to `main` builds `ResultManager.apk` (workflow *Android app (APK)*) and puts it on the
+repository's **Releases** page. On the phone: download it, open it, allow *Install unknown apps*.
+To build it yourself (Node 24, JDK 21, Android SDK):
+
+```bash
+npm install
+npm run apk        # -> android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+In the app, Excel/CSV exports and backups open Android's **Share / Save** sheet, and printing uses Android's print
+service (printer or *Save as PDF*). The APK is a debug-signed build, fine for installing directly on phones;
+publishing on Google Play needs a release signing key.
+
+## Data & privacy
+
+All data is stored only in the browser of the device you use (localStorage), separately for each teacher account. Nothing is uploaded to any server; OCR runs on the device too.
+The PIN is stored only as a salted hash. It stops other people from opening a teacher's data in the app; it is not encryption of the stored data. Clearing browser data deletes it — **use Settings → Download Backup regularly.**
+
+## Tech
+
+Plain HTML, CSS and JavaScript (no build step for the web) · [Capacitor](https://capacitorjs.com/) for Android · [SheetJS](https://sheetjs.com/) for Excel · [pdf.js](https://mozilla.github.io/pdf.js/) for PDF · [Tesseract.js](https://github.com/naptha/tesseract.js) for Marathi-digit OCR.
+
+```
+index.html          app shell
+css/style.css       styles + print layout
+js/i18n.js          English / Marathi text
+js/store.js         data storage
+js/calc.js          totals per part / subject / सत्र, grades, result, ranks, statistics
+js/app.js           screens and interaction
+js/ocr.js           scan screen + Tesseract (Marathi digits)
+js/tableocr.js      handwritten table reader (line removal, digits, layout)
+models/             handwritten digit network (trained on MNIST)
+js/excel.js         Excel / CSV import & export
+js/print.js         result sheet & report cards
+js/entry.js         marks entry: one-by-one, file upload (PDF / Excel / CSV)
+js/resultview.js    full result (2 rows per student), mark lists, Excel/PDF exports
+js/share.js         sharing class files / marks / patterns between teachers
+js/me.js            "My classes & subjects" screen and the one-line role question
+js/auth.js          welcome, sign-up, PIN sign-in, forgot PIN, accounts per teacher
+js/schoolimport.js  student list upload (UDISE+ whole school or one class; Excel / CSV / PDF)
+js/register.js      school register (UDISE+ details), student details page, Marathi name editing
+js/translit.js      English -> Marathi names (built-in name list + spelling rules + learned corrections)
+js/native.js        Android app: share files, native printing
+android/            Android app project (Capacitor) incl. PrinterPlugin.java
+vendor/pdfjs/       PDF reader (pdf.js)
+sw.js               offline support
+```
+
+## License
+
+MIT

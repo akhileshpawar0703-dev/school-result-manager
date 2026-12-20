@@ -1,0 +1,1216 @@
+/* Main application: routing, views, events */
+
+const DEFAULT_SUBJECTS = {
+  en: ["Marathi", "Hindi", "English", "Mathematics", "Science", "Social Science"],
+  mr: ["मराठी", "हिंदी", "इंग्रजी", "गणित", "विज्ञान", "इतिहास व भूगोल"],
+};
+
+const App = {
+  state: null,
+  view: "dashboard",
+  ui: { search: "", resultFilter: "all", sel: { students: new Set(), results: new Set(), classes: new Set() } },
+  undo: {},
+
+  init() {
+    App.state = Store.load();
+    document.querySelectorAll(".lang-toggle button").forEach((b) =>
+      b.addEventListener("click", () => {
+        App.state.settings.lang = b.dataset.lang;
+        App.save();
+        App.render();
+      })
+    );
+    document.getElementById("classSelect").addEventListener("change", (e) => {
+      if (e.target.value === "__add") {
+        e.target.value = App.state.activeClassId || "";
+        return openClassModal();
+      }
+      if (e.target.value === "__me") {
+        e.target.value = App.state.activeClassId || "";
+        App.ui.me = null;
+        location.hash = "#me";
+        return;
+      }
+      App.state.activeClassId = e.target.value;
+      App.ui.search = "";
+      App.clearSel();
+      App.save();
+      App.render();
+    });
+    document.getElementById("menuToggle").addEventListener("click", () => document.getElementById("sidebar").classList.toggle("open"));
+    document.querySelectorAll("[data-size]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const s = App.state.settings;
+        s.fontScale = Math.min(1.4, Math.max(0.85, Math.round(((s.fontScale || 1) + +b.dataset.size * 0.1) * 100) / 100));
+        App.save();
+        App.applyFontScale();
+      })
+    );
+    document.getElementById("helpBtn").addEventListener("click", () => openHelp());
+    document.getElementById("acctBtn").addEventListener("click", () => Auth.openMenu());
+    document.getElementById("sideLogout").addEventListener("click", () => Auth.logout());
+    // big radio cards: highlight the chosen one
+    document.addEventListener("change", (e) => {
+      if (!e.target.matches(".role-card input[type=radio]")) return;
+      e.target.closest(".role-pick")?.querySelectorAll(".role-card").forEach((c) => c.classList.toggle("on", c.querySelector("input").checked));
+    });
+    App.applyFontScale();
+    window.addEventListener("hashchange", App.route);
+    document.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && App.view === "marks" && !e.target.matches("input[type=text]:not(.mark-input), textarea")) {
+        e.preventDefault();
+        App.doUndo();
+      }
+    });
+    App.route();
+  },
+
+  route() {
+    const v = (location.hash || "#dashboard").slice(1);
+    App.view = ["dashboard", "register", "students", "marks", "ocr", "results", "share", "settings", "import", "me"].includes(v) ? v : "dashboard";
+    document.getElementById("sidebar").classList.remove("open");
+    App.render();
+    window.scrollTo(0, 0);
+  },
+
+  save() {
+    Auth.sync(App.state.settings);
+    if (Store.save(App.state)) {
+      const dot = document.getElementById("savedDot");
+      if (dot) {
+        dot.classList.add("show");
+        clearTimeout(App._savedT);
+        App._savedT = setTimeout(() => dot.classList.remove("show"), 1600);
+      }
+    }
+  },
+
+  applyFontScale() {
+    document.documentElement.style.fontSize = `${Math.round((App.state.settings.fontScale || 1) * 100)}%`;
+  },
+
+  clearSel() {
+    Object.values(App.ui.sel).forEach((s) => s.clear());
+  },
+
+  activeClass() {
+    return App.state.classes.find((c) => c.id === App.state.activeClassId) || null;
+  },
+
+  pushUndo(cls) {
+    const st = (App.undo[cls.id] = App.undo[cls.id] || []);
+    st.push(JSON.stringify({ marks: cls.marks, remarks: cls.remarks }));
+    if (st.length > 50) st.shift();
+  },
+
+  doUndo() {
+    const cls = App.activeClass();
+    if (!cls) return;
+    const st = App.undo[cls.id];
+    if (!st || !st.length) return;
+    const snap = JSON.parse(st.pop());
+    cls.marks = snap.marks;
+    cls.remarks = snap.remarks;
+    App.save();
+    App.render();
+    UI.toast(t("undo") + " ✓");
+  },
+
+  render() {
+    const s = App.state;
+    applyI18n();
+    document.querySelectorAll(".lang-toggle button").forEach((b) => b.classList.toggle("active", b.dataset.lang === s.settings.lang));
+    document.querySelectorAll(".sidebar a").forEach((a) => a.classList.toggle("active", a.dataset.view === App.view));
+    document.getElementById("brandSchool").textContent = s.settings.schoolName || t("appTagline");
+    const acc = Auth.current;
+    if (acc) document.getElementById("acctBtn").innerHTML = `${Auth.avatar(acc)}<span class="acct-name">${esc(acc.name.split(" ")[0])}</span>`;
+    document.body.classList.toggle("lang-mr", s.settings.lang === "mr");
+
+    const sel = document.getElementById("classSelect");
+    sel.innerHTML =
+      (s.classes.length ? "" : `<option value="">${esc(t("selectClass"))}</option>`) +
+      myClasses().map((c) => `<option value="${c.id}" ${c.id === s.activeClassId ? "selected" : ""}>${c.roleSet ? (c.role === "subject" ? "📘 " : "👩‍🏫 ") : ""}${esc(classLabel(c))}</option>`).join("") +
+      (s.classes.some((c) => c.notMine) ? `<optgroup label="${esc(t("me.others"))}">${s.classes.filter((c) => c.notMine).map((c) => `<option value="${c.id}" ${c.id === s.activeClassId ? "selected" : ""}>${esc(classLabel(c))}</option>`).join("")}</optgroup>` : "") +
+      `<option value="__me">👩‍🏫 ${esc(t("me.title"))}</option>` +
+      `<option value="__add">＋ ${esc(t("addClass"))}</option>`;
+
+    const root = document.getElementById("view");
+    const cls = App.activeClass();
+    if (!s.classes.length && !s.settings.wizardDone && !(s.register || []).length && App.view === "dashboard") return viewWizard(root);
+    const needsClass = ["students", "marks", "ocr", "results"].includes(App.view);
+    if (needsClass && !cls) {
+      root.innerHTML = noClassHtml();
+      root.querySelector("[data-add-class]")?.addEventListener("click", () => openClassModal());
+      root.querySelector("[data-wizard]")?.addEventListener("click", () => { App.wizard = null; viewWizard(root); });
+      return;
+    }
+    const views = { dashboard: viewDashboard, students: viewStudents, marks: viewMarks, ocr: viewOcr, results: viewResults, settings: viewSettings, import: viewImport, register: viewRegister, share: viewShare, me: viewMe };
+    views[App.view](root, cls);
+  },
+};
+
+function classLabel(c) {
+  return `${c.name}${c.division ? " – " + c.division : ""}${c.exam ? " · " + c.exam : ""}`;
+}
+
+function noClassHtml() {
+  return `<div class="card empty big">🏫<p>${esc(t("noClass"))}</p><p class="muted small">${esc(t("imp.hint"))}</p>
+    <div class="row gap wrap" style="justify-content:center">
+      <a class="btn btn-primary btn-lg" href="#import">📥 ${esc(t("imp.title"))}</a>
+      <button class="btn btn-ghost btn-lg" data-wizard>✨ ${esc(t("wiz.title"))}</button>
+      <button class="btn btn-ghost" data-add-class>＋ ${esc(t("addClass"))}</button>
+    </div></div>`;
+}
+
+/* ================= Help ================= */
+function openHelp() {
+  const text = t("help." + App.view);
+  const m = UI.modal({
+    title: `${t("help")} – ${t("nav." + App.view)}`,
+    body: `<div class="help-text">${text.split(/(?<=[.।!?])\s+/).map((x) => `<p>${esc(x)}</p>`).join("")}</div>`,
+    actions: [
+      { label: t("listen"), cls: "btn-ghost", onClick: () => { UI.speak(text); return false; } },
+      { label: t("close"), cls: "btn-primary", onClick: () => { if ("speechSynthesis" in window) speechSynthesis.cancel(); } },
+    ],
+  });
+  return m;
+}
+
+/* ================= First-time setup wizard ================= */
+const WIZ_SUBJECTS = {
+  en: ["Marathi", "Hindi", "English", "Mathematics", "Science", "History", "Geography", "Social Science", "Environmental Studies", "Physical Education", "Art", "Work Experience"],
+  mr: ["मराठी", "हिंदी", "इंग्रजी", "गणित", "विज्ञान", "इतिहास", "भूगोल", "इतिहास व भूगोल", "परिसर अभ्यास", "शारीरिक शिक्षण", "कला", "कार्यानुभव"],
+};
+
+function viewWizard(root) {
+  const s = App.state;
+  const lang = s.settings.lang;
+  const W = (App.wizard = App.wizard || {
+    step: 0,
+    className: "", division: "", exam: "",
+    subjects: null,
+    extra: "",
+    pattern: null,
+    role: "class",
+    names: "",
+  });
+  const steps = ["start", "class", "subjects", "students", "done"];
+  const st = steps[W.step];
+  const level = classLevel(W.className);
+  if (!W.subjects) W.subjects = new Set(defaultSubjectNames(level, lang));
+  if (!W.pattern) W.pattern = PATTERN_PRESETS.find((p) => [p.ak, p.sa].join() === patternFor(level).join())?.id || "5-8";
+  const subjList = [...new Set([...defaultSubjectNames(level, lang), ...WIZ_SUBJECTS[lang], ...defaultSubjectNames(null, lang), ...W.subjects])];
+  let body = "";
+  if (st === "start") {
+    body = `<h3>👋 ${esc(t("wiz.startQ"))}</h3>
+      <div class="big-choices">
+        <a class="big-choice" href="#import"><span>📥</span>${esc(t("wiz.startImport"))}<small>${esc(t("wiz.startImportHelp"))}</small></a>
+        <button class="big-choice" id="wOwn"><span>✍️</span>${esc(t("wiz.startOwn"))}<small>${esc(t("wiz.startOwnHelp"))}</small></button>
+      </div>`;
+  } else if (st === "class") {
+    body = `<h3>📚 ${esc(t("wiz.class"))}</h3>
+      <div class="form-row"><label>${esc(t("className"))} *</label><input id="wClass" class="input-lg" value="${esc(W.className)}" /></div>
+      <div class="form-row"><label>${esc(t("division"))}</label><input id="wDiv" class="input-lg" value="${esc(W.division)}" placeholder="A" /></div>
+      <h3 class="mt">👩‍🏫 ${esc(t("cls.role"))}</h3>
+      <div class="role-pick">
+        <label class="role-card ${W.role !== "subject" ? "on" : ""}"><input type="radio" name="wrole" value="class" ${W.role !== "subject" ? "checked" : ""}/><b>${esc(t("cls.roleClass"))}</b><small>${esc(t("cls.roleClassHelp"))}</small></label>
+        <label class="role-card ${W.role === "subject" ? "on" : ""}"><input type="radio" name="wrole" value="subject" ${W.role === "subject" ? "checked" : ""}/><b>${esc(t("cls.roleSubject"))}</b><small>${esc(t("cls.roleSubjectHelp"))}</small></label>
+      </div>`;
+  } else if (st === "subjects") {
+    body = `<h3>📖 ${esc(t("wiz.subjects"))}</h3><p class="muted">${esc(t("wiz.subjectsHelp"))}</p>
+      <div class="chip-grid">${subjList.map((n) => `<label class="chip ${W.subjects.has(n) ? "on" : ""}"><input type="checkbox" data-sub="${esc(n)}" ${W.subjects.has(n) ? "checked" : ""}/> ${esc(n)}</label>`).join("")}</div>
+      <div class="row gap wrap mt"><input id="wExtra" placeholder="${esc(t("otherSubject"))}" /><button class="btn btn-ghost" id="wAddSub">＋ ${esc(t("add"))}</button></div>
+      <div class="form-row mt"><label>${esc(t("wiz.pattern"))}</label>
+        <select id="wPattern" class="input-lg">${PATTERN_PRESETS.map((p) => `<option value="${p.id}" ${p.id === W.pattern ? "selected" : ""}>${esc(t("cls.preset", { s: p.id, a: p.ak, b: p.sa }))}</option>`).join("")}</select></div>
+      <p class="muted small">${esc(t("wiz.patternHelp"))}</p>
+      ${W.role === "subject" ? `<p class="note">☑ ${esc(t("wiz.mineHelp"))}</p>` : ""}`;
+  } else if (st === "students") {
+    body = `<h3>👨‍🎓 ${esc(t("wiz.students"))}</h3><p class="muted">${esc(t("wiz.studentsHelp"))}</p>
+      <textarea id="wNames" rows="10" class="names-box" placeholder="Aarav Patil&#10;Sai Deshmukh&#10;…">${esc(W.names)}</textarea>`;
+  } else {
+    body = `<div class="empty big">🎉<h3>${esc(t("wiz.done"))}</h3><p>${esc(t("wiz.doneText"))}</p></div>
+      <div class="big-choices">
+        <a class="big-choice" href="#marks"><span>✍️</span>${esc(t("home.step2"))}</a>
+        <a class="big-choice" href="#ocr"><span>📷</span>${esc(t("home.step3"))}</a>
+      </div>`;
+  }
+  root.innerHTML = `
+    <div class="wizard card">
+      <div class="wiz-head"><h2>✨ ${esc(t("wiz.title"))}</h2><span class="muted">${esc(t("wiz.step", { a: fmt(W.step + 1), b: fmt(steps.length) }))}</span></div>
+      <div class="wiz-progress"><div style="width:${((W.step + 1) / steps.length) * 100}%"></div></div>
+      <div class="wiz-body">${body}</div>
+      ${st !== "done" ? `<div class="wiz-foot">
+        ${W.step > 0 ? `<button class="btn btn-ghost btn-lg" id="wBack">← ${esc(t("back"))}</button>` : `<button class="btn btn-ghost" id="wSkip">${esc(t("skip"))}</button>`}
+        <button class="btn btn-primary btn-lg" id="wNext">${esc(st === "students" ? t("finish") : t("next"))} →</button>
+      </div>` : ""}
+    </div>`;
+
+  const collect = () => {
+    if (st === "class") {
+      const was = W.className;
+      W.className = root.querySelector("#wClass").value.trim();
+      W.division = root.querySelector("#wDiv").value.trim();
+      W.role = root.querySelector('input[name="wrole"]:checked')?.value || "class";
+      if (was !== W.className) { W.subjects = null; W.pattern = null; }
+    } else if (st === "subjects") {
+      W.pattern = root.querySelector("#wPattern").value;
+    } else if (st === "students") {
+      W.names = root.querySelector("#wNames").value;
+    }
+  };
+  root.querySelector("#wOwn")?.addEventListener("click", () => { W.step++; viewWizard(root); });
+  root.querySelectorAll("[data-sub]").forEach((c) => c.addEventListener("change", () => {
+    c.checked ? W.subjects.add(c.dataset.sub) : W.subjects.delete(c.dataset.sub);
+    c.closest(".chip").classList.toggle("on", c.checked);
+  }));
+  root.querySelector("#wAddSub")?.addEventListener("click", () => {
+    collect();
+    const v = root.querySelector("#wExtra").value.trim();
+    if (v) W.subjects.add(v);
+    viewWizard(root);
+  });
+  root.querySelector("#wSkip")?.addEventListener("click", () => { s.settings.wizardDone = true; App.save(); App.render(); });
+  root.querySelector("#wBack")?.addEventListener("click", () => { collect(); W.step--; viewWizard(root); });
+  root.querySelector("#wNext")?.addEventListener("click", () => {
+    collect();
+    if (st === "class" && !W.className) { root.querySelector("#wClass").classList.add("invalid"); root.querySelector("#wClass").focus(); return; }
+    if (st === "subjects" && !W.subjects.size) return UI.toast(t("wiz.subjectsHelp"), "err");
+    if (st === "students") {
+      const c = newClass({
+        name: W.className, division: W.division, exam: W.exam,
+        subjects: [...W.subjects].map((n) => { const p = PATTERN_PRESETS.find((x) => x.id === W.pattern); return makeSubject(n, classLevel(W.className), lang, p ? [p.ak, p.sa] : null); }),
+        role: W.role,
+        mySubjects: [],
+      });
+      if (c.role === "subject") c.mySubjects = c.subjects.map((x) => x.id);
+      c.roleSet = true;
+      addNamesToClass(c, W.names, 1);
+      s.classes.push(c);
+      s.activeClassId = c.id;
+      s.settings.wizardDone = true;
+      App.save();
+      document.getElementById("classSelect").innerHTML = `<option>${esc(classLabel(c))}</option>`;
+    }
+    W.step++;
+    viewWizard(root);
+    if (steps[W.step] === "done") App.wizard = null;
+  });
+  setTimeout(() => root.querySelector(".wiz-body input, .wiz-body textarea")?.focus(), 50);
+}
+
+/** Add names (one per line; "12 Name" or "12<TAB>Name" also accepted) */
+function addNamesToClass(cls, text, startRoll) {
+  let roll = startRoll;
+  let n = 0;
+  for (let line of String(text).split(/\r?\n/)) {
+    line = line.trim();
+    if (!line) continue;
+    let r = null;
+    const m = fromMarathiDigits(line).match(/^(\d+)[\s.,)\t-]+(.+)$/);
+    if (m) { r = m[1]; line = m[2].trim(); }
+    if (!r) {
+      while (cls.students.some((s) => String(s.roll) === String(roll))) roll++;
+      r = String(roll++);
+    }
+    if (cls.students.some((s) => String(s.roll) === r)) continue;
+    const nm = line.replace(/\t.*/, "");
+    const rec = { id: uid(), roll: r, name: nm };
+    if (/[\u0900-\u097F]/.test(nm) && !/[A-Za-z]/.test(nm)) { rec.nameMr = nm; rec.nameMrAuto = false; } else fillMarathi(rec);
+    cls.students.push(rec);
+    n++;
+  }
+  cls.students.sort(sortByRoll);
+  return n;
+}
+
+/* ================= Dashboard ================= */
+/** "Me" summary: my classes and what I do there */
+function meCardHtml() {
+  const mine = myClasses().filter((c) => c.roleSet);
+  if (!mine.length) return "";
+  return `<div class="card me-card">
+    <div class="me-card-list">${mine.map((c) => `<span class="me-pill ${c.role === "subject" ? "sub" : "ct"}"><b>${esc(c.name)}${c.division ? " – " + esc(c.division) : ""}</b> ${esc(roleText(c))}</span>`).join("")}</div>
+    <button class="btn btn-ghost btn-sm" id="meEdit">✏️ ${esc(t("me.change"))}</button>
+  </div>`;
+}
+
+
+function viewDashboard(root, cls) {
+  const s = App.state;
+  let statsHtml = "", stepsHtml = "";
+  if (cls) {
+    const rows = computeResults(cls, s.settings);
+    const st = computeStats(cls, rows, s.settings);
+    statsHtml = `
+      <div class="stats">
+        <div class="stat"><div class="stat-label">${esc(t("totalStudents"))}</div><div class="stat-val">${fmt(st.total)}</div></div>
+        <div class="stat"><div class="stat-label">${esc(t("marksEntered"))}</div><div class="stat-val">${fmt(st.complete)} / ${fmt(st.total)}</div></div>
+        <div class="stat stat-green"><div class="stat-label">${esc(t("passPercent"))}</div><div class="stat-val">${fmt(st.passPercent)}%</div></div>
+        <div class="stat"><div class="stat-label">${esc(t("subjects"))}</div><div class="stat-val">${fmt(cls.subjects.length)}</div></div>
+      </div>`;
+    const done1 = cls.students.length > 0;
+    const done2 = st.total > 0 && st.complete === st.total;
+    const anyMarks = rows.some((r) => r.entered > 0);
+    const tiles = [
+      { n: 1, href: "#students", icon: "👨‍🎓", label: t("home.step1"), done: done1 },
+      { n: 2, href: "#marks", icon: "✍️", label: t("home.step2"), done: done2 },
+      { n: 3, href: "#ocr", icon: "📷", label: t("home.step3"), done: done2 },
+      isClassTeacher(cls) ? { n: 4, href: "#results", icon: "🖨️", label: t("home.step4"), done: false } : { n: 4, href: "#share", icon: "📤", label: t("home.sendMarks"), done: false },
+    ];
+    const nextN = !done1 ? 1 : !anyMarks ? 2 : !done2 ? 2 : 4;
+    stepsHtml = `<div class="home-steps">${tiles.map((x) => `
+      <a href="${x.href}" class="home-step ${x.done ? "done" : ""} ${x.n === nextN ? "next" : ""}">
+        <span class="hs-num">${x.done ? "✓" : fmt(x.n)}</span>
+        <span class="hs-icon">${x.icon}</span>
+        <span class="hs-label">${esc(x.label)}</span>
+        ${x.n === nextN ? `<span class="hs-tag">${esc(t("home.next"))} →</span>` : x.done ? `<span class="hs-tag ok">${esc(t("home.done"))}</span>` : ""}
+      </a>`).join("")}</div>`;
+  }
+  root.innerHTML = `
+    <div class="page-head">
+      <div><h2>${esc(t("welcome"))} ${s.settings.teacherName ? esc(s.settings.teacherName) : ""}</h2>
+      ${cls ? `<p class="muted">${esc(classLabel(cls))} · ${esc(t("academicYear"))} ${fmt(s.settings.academicYear)}</p>` : ""}</div>
+      <div class="row gap wrap">
+        <button class="btn btn-ghost" id="dashHelp">❓ ${esc(t("help"))}</button>
+        <button class="btn btn-primary" data-add-class>＋ ${esc(t("addClass"))}</button>
+      </div>
+    </div>
+    ${roleAskHtml(cls)}
+    ${cls ? meCardHtml() + stepsHtml + statsHtml : (s.register || []).length ? `<div class="card empty big">👩‍🏫<p>${esc(t("me.intro"))}</p><a class="btn btn-primary btn-lg" href="#me">${esc(t("me.title"))}</a></div>` : noClassHtml()}
+    ${(s.register || []).length ? `<a class="card reg-link" href="#register">📋 <b>${esc(t("reg.title"))}</b> · ${esc(t("reg.count", { n: fmt(s.register.length), c: fmt(Register.classes().length) }))} →</a>` : ""}
+    ${s.classes.length > 1 ? `
+    <h3 class="section-title">${esc(t("classesCount"))}</h3>
+    <div class="class-list">
+      ${s.classes.map((c) => `
+        <div class="class-card ${c.id === s.activeClassId ? "active" : ""}" data-pick="${c.id}">
+          <div><b>${esc(c.name)} ${esc(c.division)}</b><div class="muted small">${esc(c.exam)}</div></div>
+          <div class="muted small">${fmt(c.students.length)} ${esc(t("nav.students"))} · ${fmt(c.subjects.length)} ${esc(t("subjects"))}</div>
+          <button class="icon-btn" data-edit-class="${c.id}" title="${esc(t("edit"))}">✏️</button>
+        </div>`).join("")}
+    </div>` : ""}
+    <p class="muted small center mt">🔒 ${esc(t("dataNote"))}</p>`;
+  root.querySelectorAll("[data-add-class]").forEach((b) => b.addEventListener("click", () => openClassModal()));
+  root.querySelector("[data-wizard]")?.addEventListener("click", () => { App.wizard = null; viewWizard(root); });
+  root.querySelector("#dashHelp").addEventListener("click", openHelp);
+  bindRoleAsk(root, cls);
+  root.querySelector("#meEdit")?.addEventListener("click", () => { App.ui.me = null; location.hash = "#me"; });
+  root.querySelectorAll("[data-pick]").forEach((el) =>
+    el.addEventListener("click", (e) => {
+      if (e.target.closest("[data-edit-class]")) return;
+      App.state.activeClassId = el.dataset.pick;
+      App.clearSel();
+      App.save();
+      App.render();
+    })
+  );
+  root.querySelectorAll("[data-edit-class]").forEach((b) => b.addEventListener("click", () => openClassModal(App.state.classes.find((c) => c.id === b.dataset.editClass))));
+}
+
+/* ================= Class modal ================= */
+function openClassModal(existing, opts = {}) {
+  const s = App.state;
+  const lang = s.settings.lang;
+  const cn = COMP_NAMES[lang] || COMP_NAMES.en;
+  const draft = existing
+    ? JSON.parse(JSON.stringify({ name: existing.name, division: existing.division, exam: existing.exam, role: existing.role, mySubjects: existing.mySubjects, terms: existing.terms, subjects: existing.subjects }))
+    : { name: "", division: "", exam: "", role: "class", mySubjects: [], terms: defaultTerms(lang), subjects: null };
+  let openSub = null; // subject whose parts are being edited
+
+  const typeOf = (sub) => {
+    const ids = sub.components.map((c) => c.id).join(",");
+    return ids === "ak,sa" ? "aksa" : ids === "ak" ? "ak" : "custom";
+  };
+  const presetFromName = () => {
+    const lv = classLevel(draft.name);
+    return PATTERN_PRESETS.find((p) => [p.ak, p.sa].join() === patternFor(lv).join())?.id || "5-8";
+  };
+  const fillDefaults = () => {
+    const lv = classLevel(draft.name);
+    draft.subjects = defaultSubjectNames(lv, lang).map((n) => makeSubject(n, lv, lang));
+  };
+  if (!draft.subjects) fillDefaults();
+
+  const subjRows = () => draft.subjects.map((sub, i) => {
+    const ty = typeOf(sub);
+    const ak = sub.components.find((c) => c.id === "ak"), sa = sub.components.find((c) => c.id === "sa");
+    const mine = draft.role === "subject";
+    return `
+      <tr data-i="${i}">
+        ${mine ? `<td class="chk"><input type="checkbox" data-mine ${draft.mySubjects.includes(sub.id) ? "checked" : ""} title="${esc(t("cls.iTeach"))}"/></td>` : ""}
+        <td><input data-f="name" value="${esc(sub.name)}" /></td>
+        <td><select data-f="type">
+          <option value="aksa" ${ty === "aksa" ? "selected" : ""}>${esc(cn.ak)} + ${esc(cn.sa)}</option>
+          <option value="ak" ${ty === "ak" ? "selected" : ""}>${esc(t("cls.onlyAk", { a: cn.ak }))}</option>
+          <option value="custom" ${ty === "custom" ? "selected" : ""}>${esc(t("cls.custom"))}</option>
+        </select></td>
+        <td>${ty !== "custom" && ak ? `<input data-f="akmax" type="number" min="0" value="${ak.max}" />` : ""}</td>
+        <td>${ty === "aksa" && sa ? `<input data-f="samax" type="number" min="0" value="${sa.max}" />` : ty === "custom" ? `<small>${sub.components.map((c) => esc(c.name) + " " + c.max).join(" + ")}</small>` : "–"}</td>
+        <td class="nowrap"><b>${subjectMax(sub)}</b></td>
+        <td class="nowrap"><button class="icon-btn" data-parts="${i}" title="${esc(t("cls.parts"))}">⚙️</button><button class="icon-btn" data-rm="${i}" title="${esc(t("delete"))}">🗑</button></td>
+      </tr>
+      ${openSub === i ? `<tr class="parts-row"><td colspan="${mine ? 7 : 6}">
+        <div class="parts-box">
+          <b>${esc(sub.name)} – ${esc(t("cls.parts"))}</b>
+          ${sub.components.map((c, k) => `<div class="part"><input data-pn="${k}" value="${esc(c.name)}" /><input data-pm="${k}" type="number" min="0" value="${c.max}" />
+            ${sub.components.length > 1 ? `<button class="icon-btn" data-prm="${k}">✕</button>` : ""}</div>`).join("")}
+          <button class="btn btn-ghost btn-sm" data-padd>＋ ${esc(t("cls.addPart"))}</button>
+          <label class="check"><input type="checkbox" data-intotal ${sub.inTotal !== false ? "checked" : ""}/> ${esc(t("cls.inTotal"))}</label>
+          <label class="small">${esc(t("cls.passPct"))} <input data-pass type="number" min="0" max="100" value="${sub.passPercent ?? ""}" placeholder="${s.settings.subjectPassPercent ?? 33}" style="width:70px" /></label>
+        </div></td></tr>` : ""}`;
+  }).join("");
+
+  const others = s.classes.filter((c) => c !== existing && c.subjects.length);
+  const body = () => `
+    <div class="grid-3">
+      <div class="form-row"><label>${esc(t("className"))} *</label><input id="cName" value="${esc(draft.name)}" placeholder="V / 5 / पाचवी" /></div>
+      <div class="form-row"><label>${esc(t("division"))}</label><input id="cDiv" value="${esc(draft.division)}" placeholder="A" /></div>
+      <div class="form-row"><label>${esc(t("cls.label"))}</label><input id="cExam" value="${esc(draft.exam)}" placeholder="${esc(s.settings.academicYear)}" /></div>
+    </div>
+
+    <h4>👩‍🏫 ${esc(t("cls.role"))}</h4>
+    <div class="role-pick">
+      <label class="role-card ${draft.role !== "subject" ? "on" : ""}"><input type="radio" name="role" value="class" ${draft.role !== "subject" ? "checked" : ""}/>
+        <b>${esc(t("cls.roleClass"))}</b><small>${esc(t("cls.roleClassHelp"))}</small></label>
+      <label class="role-card ${draft.role === "subject" ? "on" : ""}"><input type="radio" name="role" value="subject" ${draft.role === "subject" ? "checked" : ""}/>
+        <b>${esc(t("cls.roleSubject"))}</b><small>${esc(t("cls.roleSubjectHelp"))}</small></label>
+    </div>
+
+    <h4>📅 ${esc(t("cls.terms"))}</h4>
+    <div class="terms-edit">
+      ${draft.terms.map((tm, i) => `<div class="term-chip"><input data-term="${i}" value="${esc(tm.name)}" />${draft.terms.length > 1 ? `<button class="icon-btn" data-trm="${i}">✕</button>` : ""}</div>`).join("")}
+      <button class="btn btn-ghost btn-sm" id="addTerm">＋ ${esc(t("cls.addTerm"))}</button>
+    </div>
+
+    <div class="row space wrap mt"><h4>📚 ${esc(t("subjects"))}</h4>
+      <div class="row gap wrap">
+        <select id="cPreset">${PATTERN_PRESETS.map((p) => `<option value="${p.id}" ${p.id === presetFromName() ? "selected" : ""}>${esc(t("cls.preset", { s: p.id, a: p.ak, b: p.sa }))}</option>`).join("")}</select>
+        <button class="btn btn-ghost btn-sm" id="applyPreset">${esc(t("cls.applyPreset"))}</button>
+        ${others.length ? `<select id="cCopy"><option value="">${esc(t("copySubjectsFrom"))}…</option>${others.map((c) => `<option value="${c.id}">${esc(classLabel(c))}</option>`).join("")}</select>` : ""}
+      </div>
+    </div>
+    ${draft.role === "subject" ? `<p class="note small">☑ ${esc(t("cls.tickMine"))}</p>` : ""}
+    <div class="table-wrap"><table class="table compact subj-table">
+      <thead><tr>${draft.role === "subject" ? `<th>${esc(t("cls.mine"))}</th>` : ""}<th>${esc(t("subject"))}</th><th>${esc(t("cls.type"))}</th><th>${esc(cn.ak)}</th><th>${esc(cn.sa)}</th><th>${esc(t("total"))}</th><th></th></tr></thead>
+      <tbody id="subjBody">${subjRows()}</tbody>
+    </table></div>
+    <div class="row gap wrap"><button class="btn btn-ghost btn-sm" id="addSubj">＋ ${esc(t("addSubject"))}</button>
+      <button class="btn btn-ghost btn-sm" id="resetSubj">↺ ${esc(t("cls.defaults"))}</button></div>`;
+
+  /** read everything typed so far into draft */
+  const read = (m) => {
+    draft.name = m.querySelector("#cName").value.trim();
+    draft.division = m.querySelector("#cDiv").value.trim();
+    draft.exam = m.querySelector("#cExam").value.trim();
+    draft.role = m.querySelector('input[name="role"]:checked')?.value || "class";
+    m.querySelectorAll("[data-term]").forEach((inp) => (draft.terms[+inp.dataset.term].name = inp.value.trim()));
+    m.querySelectorAll("#subjBody tr[data-i]").forEach((tr) => {
+      const sub = draft.subjects[+tr.dataset.i];
+      sub.name = tr.querySelector('[data-f="name"]').value.trim();
+      const ak = tr.querySelector('[data-f="akmax"]'), sa = tr.querySelector('[data-f="samax"]');
+      if (ak) sub.components.find((c) => c.id === "ak").max = +ak.value || 0;
+      if (sa) sub.components.find((c) => c.id === "sa").max = +sa.value || 0;
+      const mine = tr.querySelector("[data-mine]");
+      if (mine) {
+        draft.mySubjects = draft.mySubjects.filter((x) => x !== sub.id);
+        if (mine.checked) draft.mySubjects.push(sub.id);
+      }
+    });
+    const pr = m.querySelector(".parts-row");
+    if (pr && openSub !== null) {
+      const sub = draft.subjects[openSub];
+      pr.querySelectorAll("[data-pn]").forEach((inp) => (sub.components[+inp.dataset.pn].name = inp.value.trim()));
+      pr.querySelectorAll("[data-pm]").forEach((inp) => (sub.components[+inp.dataset.pm].max = +inp.value || 0));
+      sub.inTotal = pr.querySelector("[data-intotal]").checked;
+      const pv = pr.querySelector("[data-pass]").value;
+      sub.passPercent = pv === "" ? null : +pv;
+    }
+  };
+  const redraw = (m) => {
+    m.querySelector(".modal-body").innerHTML = body();
+    bind(m);
+  };
+  const bind = (m) => {
+    m.querySelectorAll('input[name="role"]').forEach((r) => r.addEventListener("change", () => { read(m); redraw(m); }));
+    m.querySelector("#addTerm").addEventListener("click", () => {
+      read(m);
+      const n = draft.terms.length + 1;
+      draft.terms.push({ id: "t" + Date.now().toString(36), name: (lang === "mr" ? "सत्र " : "Term ") + n });
+      redraw(m);
+    });
+    m.querySelectorAll("[data-trm]").forEach((b) => b.addEventListener("click", () => { read(m); draft.terms.splice(+b.dataset.trm, 1); redraw(m); }));
+    m.querySelectorAll('[data-f="type"]').forEach((sel) => sel.addEventListener("change", () => {
+      read(m);
+      const sub = draft.subjects[+sel.closest("tr").dataset.i];
+      const ak = sub.components.find((c) => c.id === "ak")?.max ?? patternFor(classLevel(draft.name))[0];
+      const sa = sub.components.find((c) => c.id === "sa")?.max ?? patternFor(classLevel(draft.name))[1];
+      if (sel.value === "aksa") sub.components = [{ id: "ak", name: cn.ak, max: ak === 100 ? patternFor(classLevel(draft.name))[0] : ak }, { id: "sa", name: cn.sa, max: sa }];
+      else if (sel.value === "ak") sub.components = [{ id: "ak", name: cn.ak, max: 100 }];
+      else openSub = +sel.closest("tr").dataset.i;
+      redraw(m);
+    }));
+    m.querySelectorAll("[data-parts]").forEach((b) => b.addEventListener("click", () => { read(m); openSub = openSub === +b.dataset.parts ? null : +b.dataset.parts; redraw(m); }));
+    m.querySelectorAll("[data-prm]").forEach((b) => b.addEventListener("click", () => { read(m); draft.subjects[openSub].components.splice(+b.dataset.prm, 1); redraw(m); }));
+    m.querySelector("[data-padd]")?.addEventListener("click", () => {
+      read(m);
+      draft.subjects[openSub].components.push({ id: "c" + Date.now().toString(36), name: t("cls.newPart"), max: 10 });
+      redraw(m);
+    });
+    m.querySelectorAll("[data-rm]").forEach((b) => b.addEventListener("click", () => { read(m); draft.subjects.splice(+b.dataset.rm, 1); openSub = null; redraw(m); }));
+    m.querySelector("#addSubj").addEventListener("click", () => {
+      read(m);
+      draft.subjects.push(makeSubject("", classLevel(draft.name), lang));
+      redraw(m);
+      m.querySelector("#subjBody tr[data-i]:last-of-type [data-f='name']")?.focus();
+    });
+    m.querySelector("#resetSubj").addEventListener("click", () => { read(m); fillDefaults(); openSub = null; redraw(m); });
+    m.querySelector("#applyPreset").addEventListener("click", () => {
+      read(m);
+      const p = PATTERN_PRESETS.find((x) => x.id === m.querySelector("#cPreset").value);
+      for (const sub of draft.subjects) {
+        const ak = sub.components.find((c) => c.id === "ak"), sa = sub.components.find((c) => c.id === "sa");
+        if (ak && sa) { ak.max = p.ak; sa.max = p.sa; }
+      }
+      redraw(m);
+    });
+    m.querySelector("#cCopy")?.addEventListener("change", (e) => {
+      const src = s.classes.find((c) => c.id === e.target.value);
+      if (!src) return;
+      read(m);
+      draft.subjects = JSON.parse(JSON.stringify(src.subjects)).map((x) => ({ ...x, id: uid() }));
+      draft.terms = JSON.parse(JSON.stringify(src.terms));
+      redraw(m);
+    });
+    // class name decides the default subjects for a new class
+    if (!existing) m.querySelector("#cName").addEventListener("change", () => {
+      read(m);
+      if (!draft.touched) { fillDefaults(); redraw(m); m.querySelector("#cDiv").focus(); }
+    });
+    m.querySelectorAll("#subjBody input, #subjBody select").forEach((el) => el.addEventListener("input", () => (draft.touched = true)));
+  };
+
+  const actions = [{ label: t("cancel"), cls: "btn-ghost" }];
+  if (existing) {
+    actions.unshift({
+      label: t("deleteClass"),
+      cls: "btn-danger-ghost",
+      onClick: () => {
+        UI.confirm(t("confirmDelete"), () => {
+          s.classes = s.classes.filter((c) => c !== existing);
+          s.activeClassId = s.classes[0]?.id || null;
+          App.save();
+          App.render();
+          UI.toast(t("deleted"));
+        });
+      },
+    });
+  }
+  actions.push({
+    label: t("save"),
+    cls: "btn-primary",
+    onClick: (m) => {
+      read(m);
+      if (!draft.name) {
+        m.querySelector("#cName").classList.add("invalid");
+        m.querySelector("#cName").focus();
+        return false;
+      }
+      const subjects = draft.subjects.filter((x) => x.name && x.components.length);
+      const terms = draft.terms.filter((x) => x.name);
+      if (!terms.length) terms.push(...defaultTerms(lang));
+      const data = { name: draft.name, division: draft.division, exam: draft.exam, role: draft.role, mySubjects: draft.mySubjects.filter((id) => subjects.some((x) => x.id === id)), subjects, terms, roleSet: true, notMine: false };
+      let target = existing;
+      if (existing) Object.assign(existing, data);
+      else {
+        target = newClass(data);
+        s.classes.push(target);
+        sortClasses(s.classes);
+        s.activeClassId = target.id;
+      }
+      App.save();
+      App.render();
+      UI.toast(t("saved"));
+      if (opts.onSaved) opts.onSaved(target);
+    },
+  });
+
+  const m = UI.modal({ title: existing ? t("editClass") : t("addClass"), body: body(), wide: true, actions });
+  bind(m);
+  return m;
+}
+
+/* ================= Students ================= */
+function viewStudents(root, cls) {
+  const sel = App.ui.sel.students;
+  for (const id of [...sel]) if (!cls.students.some((s) => s.id === id)) sel.delete(id);
+  const q = App.ui.search.toLowerCase();
+  let list = cls.students.filter((s) => !q || String(s.roll).includes(q) || [s.name, s.nameMr, s.gr, s.father, s.mother, s.pen].some((v) => String(v || "").toLowerCase().includes(q)));
+  list = SortState.students ? sortRows("students", list, { roll: (s) => +s.roll || s.roll, name: (s) => s.name, nameMr: (s) => s.nameMr || "", gender: (s) => s.gender }) : [...list].sort(sortByRoll);
+  const th = (col, label) => `<th class="sortable" data-sort="${col}">${esc(label)}${sortIndicator("students", col)}</th>`;
+  const allSel = list.length > 0 && list.every((s) => sel.has(s.id));
+
+  root.innerHTML = `
+    <div class="page-head">
+      <div><h2>${esc(t("nav.students"))}</h2><p class="muted">${esc(classLabel(cls))} · ${esc(t("totalStudents"))}: ${fmt(cls.students.length)}</p></div>
+      <div class="row gap wrap">
+        <button class="btn btn-ghost" id="addMany">📋 ${esc(t("addMany"))}</button>
+        <button class="btn btn-primary" id="addStudent">＋ ${esc(t("addStudent"))}</button>
+      </div>
+    </div>
+    <div class="toolbar">
+      <input type="search" id="search" class="search" placeholder="${esc(t("search"))}" value="${esc(App.ui.search)}" />
+      <div class="spacer"></div>
+      <a class="btn btn-ghost" href="#import">📥 ${esc(t("imp.button"))}</a>
+      ${cls.students.length ? `<button class="btn btn-ghost" id="mrAll">अ ${esc(t("mr.convertAll"))}</button>
+      <button class="btn btn-ghost" id="printList">🖨 ${esc(t("printList"))}</button>` : ""}
+      <button class="btn btn-ghost" id="exportBtn">📤 ${esc(t("exportExcel"))}</button>
+    </div>
+    ${selectionBar(sel.size, [
+      { id: "selPrint", label: "🖨 " + t("printSelected"), cls: "btn-ghost" },
+      { id: "selClear", label: "🧹 " + t("clearMarksSelected"), cls: "btn-ghost" },
+      { id: "selDelete", label: "🗑 " + t("deleteSelected"), cls: "btn-danger" },
+    ])}
+    ${cls.students.length ? `
+    <div class="card no-pad"><div class="table-wrap">
+      <table class="table selectable">
+        <thead><tr><th class="chk"><input type="checkbox" id="selAll" ${allSel ? "checked" : ""} title="${esc(t("selectAll"))}"/></th>${th("roll", t("rollNo"))}${th("nameMr", t("nameMr") + " ✏️")}${th("name", t("nameEn"))}${th("gender", t("gender"))}<th class="left">${esc(t("fatherName"))}</th><th class="left">${esc(t("motherName"))}</th><th class="right">${esc(t("actions"))}</th></tr></thead>
+        <tbody>
+          ${list.map((s) => `<tr class="${sel.has(s.id) ? "sel" : ""}" data-row="${s.id}">
+            <td class="chk"><input type="checkbox" data-sel="${s.id}" ${sel.has(s.id) ? "checked" : ""}/></td>
+            <td><b>${esc(s.roll)}</b></td>
+            <td class="left"><input class="mr-input ${s.nameMrAuto ? "auto" : ""}" data-id="${s.id}" value="${esc(s.nameMr || "")}" placeholder="${esc(t("nameMr"))}" /></td>
+            <td class="left small">${esc(s.name)}</td><td>${s.gender ? esc(t(s.gender)) : ""}</td>
+            <td class="left">${esc(stField(s, "father"))}</td><td class="left">${esc(stField(s, "mother"))}</td>
+            <td class="right nowrap"><button class="icon-btn" data-profile="${s.id}" title="${esc(t("profile.title"))}">👁</button><button class="icon-btn" data-edit="${s.id}" title="${esc(t("edit"))}">✏️</button><button class="icon-btn" data-del="${s.id}" title="${esc(t("delete"))}">🗑</button></td>
+          </tr>`).join("")}
+        </tbody>
+      </table>
+    </div></div>` : `<div class="card empty big">👨‍🎓<p>${esc(t("noStudents"))}</p><button class="btn btn-primary btn-lg" id="addMany2">📋 ${esc(t("addMany"))}</button></div>`}`;
+
+  bindSearch(root);
+  root.querySelectorAll("[data-sort]").forEach((h) => h.addEventListener("click", () => { toggleSort("students", h.dataset.sort); App.render(); }));
+  root.querySelector("#addStudent").addEventListener("click", () => openStudentModal(cls));
+  root.querySelector("#addMany").addEventListener("click", () => openAddManyModal(cls));
+  root.querySelector("#addMany2")?.addEventListener("click", () => openAddManyModal(cls));
+  root.querySelectorAll("[data-edit]").forEach((b) => b.addEventListener("click", () => openStudentModal(cls, cls.students.find((s) => s.id === b.dataset.edit))));
+  root.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", () => deleteStudents(cls, [b.dataset.del], false)));
+  bindSelection(root, sel, list.map((s) => s.id));
+  root.querySelector("#selDelete")?.addEventListener("click", () => deleteStudents(cls, [...sel], true));
+  root.querySelector("#selPrint")?.addEventListener("click", () => Print.reportCards(cls, [...sel]));
+  root.querySelector("#selClear")?.addEventListener("click", () => {
+    UI.confirm(t("confirmDelete"), () => {
+      App.pushUndo(cls);
+      for (const id of sel) delete cls.marks[id];
+      const n = sel.size;
+      App.save();
+      App.render();
+      UI.toast(t("marksCleared", { n }), "ok", { label: t("undo"), onClick: () => App.doUndo() });
+    });
+  });
+  bindMarathiInputs(root, (id) => cls.students.find((x) => x.id === id));
+  root.querySelectorAll("[data-profile]").forEach((b) => b.addEventListener("click", () => { const st = cls.students.find((x) => x.id === b.dataset.profile); openProfile({ regId: st.regId, cls, st }); }));
+  root.querySelector("#mrAll")?.addEventListener("click", () => { const n = convertAllMarathi(cls.students); App.render(); UI.toast(t("mr.converted", { n: fmt(n) })); });
+  root.querySelector("#printList")?.addEventListener("click", () => Print.studentList(cls));
+  root.querySelector("#exportBtn").addEventListener("click", () => Excel.exportStudents(cls));
+}
+
+/** Bar shown when rows are ticked */
+function selectionBar(n, buttons) {
+  if (!n) return "";
+  return `<div class="sel-bar"><b>☑ ${esc(t("selected", { n: fmt(n) }))}</b><div class="spacer"></div>
+    ${buttons.map((b) => `<button class="btn ${b.cls}" id="${b.id}">${esc(b.label)}</button>`).join("")}
+    <button class="btn btn-ghost" id="selCancel">✕ ${esc(t("clearSelection"))}</button></div>`;
+}
+
+/** Checkbox behaviour: click, shift-click range, select all, click on row */
+function bindSelection(root, sel, ids) {
+  let last = App.ui.lastSel ?? null;
+  root.querySelectorAll("[data-sel]").forEach((c) =>
+    c.addEventListener("click", (e) => {
+      const id = c.dataset.sel;
+      if (e.shiftKey && last !== null) {
+        const a = ids.indexOf(last), b = ids.indexOf(id);
+        if (a >= 0 && b >= 0) for (let i = Math.min(a, b); i <= Math.max(a, b); i++) c.checked ? sel.add(ids[i]) : sel.delete(ids[i]);
+      } else c.checked ? sel.add(id) : sel.delete(id);
+      App.ui.lastSel = id;
+      App.render();
+    })
+  );
+  root.querySelectorAll("tr[data-row]").forEach((tr) =>
+    tr.addEventListener("click", (e) => {
+      if (e.target.closest("button, input, a")) return;
+      const id = tr.dataset.row;
+      sel.has(id) ? sel.delete(id) : sel.add(id);
+      App.ui.lastSel = id;
+      App.render();
+    })
+  );
+  root.querySelector("#selAll")?.addEventListener("change", (e) => {
+    ids.forEach((id) => (e.target.checked ? sel.add(id) : sel.delete(id)));
+    App.render();
+  });
+  root.querySelector("#selCancel")?.addEventListener("click", () => { sel.clear(); App.render(); });
+}
+
+function bindSearch(root) {
+  const search = root.querySelector("#search");
+  if (!search) return;
+  search.addEventListener("input", () => {
+    App.ui.search = search.value;
+    const pos = search.selectionStart;
+    App.render();
+    const s2 = document.getElementById("search");
+    s2.focus();
+    s2.setSelectionRange(pos, pos);
+  });
+}
+
+/** Delete students with an Undo button instead of a scary dialog */
+function deleteStudents(cls, ids, ask) {
+  const run = () => {
+    const snapshot = JSON.stringify({ students: cls.students, marks: cls.marks, remarks: cls.remarks });
+    cls.students = cls.students.filter((s) => !ids.includes(s.id));
+    for (const id of ids) { delete cls.marks[id]; delete cls.remarks[id]; App.ui.sel.students.delete(id); App.ui.sel.results.delete(id); }
+    App.save();
+    App.render();
+    UI.toast(t("deletedN", { n: fmt(ids.length) }), "ok", {
+      label: "↶ " + t("undo"),
+      onClick: () => {
+        Object.assign(cls, JSON.parse(snapshot));
+        App.save();
+        App.render();
+      },
+    });
+  };
+  if (ask && ids.length > 1) UI.confirm(t("confirmDeleteN", { n: fmt(ids.length) }), run);
+  else run();
+}
+
+function openAddManyModal(cls) {
+  UI.modal({
+    title: t("addMany"),
+    wide: true,
+    body: `<p class="muted">${esc(t("addManyHelp"))}</p>
+      <div class="form-row" style="max-width:200px"><label>${esc(t("startRoll"))}</label><input id="mStart" type="number" min="1" value="${nextRoll(cls)}" /></div>
+      <textarea id="mNames" rows="12" class="names-box" placeholder="Aarav Patil&#10;Sai Deshmukh&#10;Ananya Jadhav"></textarea>`,
+    actions: [
+      { label: t("cancel"), cls: "btn-ghost" },
+      {
+        label: t("save"),
+        cls: "btn-primary",
+        onClick: (m) => {
+          const n = addNamesToClass(cls, m.querySelector("#mNames").value, +m.querySelector("#mStart").value || 1);
+          App.save();
+          App.render();
+          UI.toast(t("addedN", { n: fmt(n) }));
+        },
+      },
+    ],
+  });
+}
+
+function openStudentModal(cls, st) {
+  const isNew = !st;
+  const d = st || { roll: nextRoll(cls), name: "", gr: "", gender: "", dob: "", mother: "", contact: "" };
+  const body = `
+    <div class="grid-2">
+      <div class="form-row"><label>${esc(t("rollNo"))} *</label><input id="sRoll" value="${esc(d.roll)}" inputmode="numeric" /></div>
+      <div class="form-row"><label>${esc(t("grNo"))}</label><input id="sGr" value="${esc(d.gr || "")}" /></div>
+    </div>
+    <div class="form-row"><label>${esc(t("nameEn"))} *</label><input id="sName" value="${esc(d.name)}" /></div>
+    <div class="form-row"><label>${esc(t("nameMr"))}</label><input id="sNameMr" value="${esc(d.nameMr || "")}" placeholder="${esc(t("mr.autoIfEmpty"))}" /></div>
+    <div class="grid-2">
+      <div class="form-row"><label>${esc(t("gender"))}</label>
+        <select id="sGender"><option value=""></option>${["male", "female", "other"].map((g) => `<option value="${g}" ${d.gender === g ? "selected" : ""}>${esc(t(g))}</option>`).join("")}</select></div>
+      <div class="form-row"><label>${esc(t("dob"))}</label><input id="sDob" type="date" value="${esc(toIsoDate(d.dob))}" /></div>
+    </div>
+    <div class="grid-2">
+      <div class="form-row"><label>${esc(t("fatherName"))}</label><input id="sFather" value="${esc(d.father || "")}" /></div>
+      <div class="form-row"><label>${esc(t("motherName"))}</label><input id="sMother" value="${esc(d.mother || "")}" /></div>
+    </div>
+    <div class="grid-2">
+      <div class="form-row"><label>${esc(t("contact"))}</label><input id="sContact" value="${esc(d.contact || "")}" inputmode="tel" /></div>
+      <div class="form-row"><label>PEN</label><input id="sPen" value="${esc(d.pen || "")}" /></div>
+    </div>`;
+
+  const saveStudent = (m, addAnother) => {
+    const roll = fromMarathiDigits(m.querySelector("#sRoll").value.trim());
+    const name = m.querySelector("#sName").value.trim();
+    if (!roll || !name) { UI.toast(t("requiredFields"), "err"); return false; }
+    if (cls.students.some((x) => x !== st && String(x.roll) === roll)) { UI.toast(t("duplicateRoll"), "err"); return false; }
+    const data = {
+      roll, name,
+      gr: m.querySelector("#sGr").value.trim(),
+      gender: m.querySelector("#sGender").value,
+      dob: fromIsoDate(m.querySelector("#sDob").value),
+      father: m.querySelector("#sFather").value.trim(),
+      mother: m.querySelector("#sMother").value.trim(),
+      pen: m.querySelector("#sPen").value.trim(),
+      contact: m.querySelector("#sContact").value.trim(),
+    };
+    const mrTyped = m.querySelector("#sNameMr").value.trim();
+    let rec = st;
+    if (st) Object.assign(st, data);
+    else { rec = { id: uid(), ...data }; cls.students.push(rec); }
+    if (mrTyped && mrTyped !== (rec.nameMr || "")) { rec.nameMr = mrTyped; rec.nameMrAuto = false; Translit.learn(rec.name, mrTyped); }
+    else if (!mrTyped || rec.nameMrAuto) { rec.nameMr = ""; fillMarathi(rec); }
+    cls.students.sort(sortByRoll);
+    App.save();
+    App.render();
+    UI.toast(t("saved"));
+    if (addAnother) setTimeout(() => openStudentModal(cls), 50);
+  };
+
+  UI.modal({
+    title: isNew ? t("addStudent") : t("editStudent"),
+    body,
+    actions: [
+      { label: t("cancel"), cls: "btn-ghost" },
+      ...(isNew ? [{ label: t("save") + " ＋", cls: "btn-ghost", onClick: (m) => saveStudent(m, true) }] : []),
+      { label: t("save"), cls: "btn-primary", onClick: (m) => saveStudent(m, false) },
+    ],
+    onOpen: (m) => {
+      setTimeout(() => m.querySelector(isNew ? "#sName" : "#sName").focus(), 40);
+      m.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && e.target.tagName === "INPUT") {
+          e.preventDefault();
+          if (saveStudent(m, isNew) !== false) m.close();
+        }
+      });
+    },
+  });
+}
+
+function nextRoll(cls) {
+  const nums = cls.students.map((s) => parseInt(s.roll, 10)).filter((n) => !isNaN(n));
+  return String(nums.length ? Math.max(...nums) + 1 : 1);
+}
+function toIsoDate(v) {
+  if (!v) return "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
+  const m = String(v).match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
+  return m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : "";
+}
+function fromIsoDate(v) {
+  if (!v) return "";
+  const [y, m, d] = v.split("-");
+  return `${d}/${m}/${y}`;
+}
+
+/* ================= Marks entry (spreadsheet-like grid) ================= */
+function viewMarksTable(root, cls) {
+  const s = App.state;
+  if (!cls.terms.some((tm) => tm.id === App.ui.tableTerm)) App.ui.tableTerm = cls.terms[0].id;
+  const termId = App.ui.tableTerm;
+  const subjects = mySubjectsOf(cls);
+  const cols = columnsOf(cls, { termId, subjectIds: subjects.map((x) => x.id) });
+  const rows = computeResults(cls, s.settings).sort((a, b) => sortByRoll(a.student, b.student));
+  const colIndex = new Map(cols.map((c, i) => [c.id, i]));
+
+  root.innerHTML = `
+    <div class="page-head">
+      <div><h2>${esc(t("entry.wayTable"))}</h2><p class="muted">${esc(classLabel(cls))}</p></div>
+      <div class="row gap wrap">
+        <button class="btn btn-ghost" id="tblBack">← ${esc(t("entry.menu"))}</button>
+        <button class="btn btn-ghost" id="undoBtn">↶ ${esc(t("undo"))}</button>
+      </div>
+    </div>
+    <div class="toolbar">
+      <div class="seg seg-lg">${cls.terms.map((tm) => `<button data-tterm="${tm.id}" class="${tm.id === termId ? "active" : ""}">${esc(tm.name)}</button>`).join("")}</div>
+      <div class="spacer"></div>
+      <select id="colSubject">${cols.map((c) => `<option value="${c.id}">${esc(c.short)}</option>`).join("")}</select>
+      <button class="btn btn-ghost btn-sm" id="fillAB">${esc(t("fillDown"))}</button>
+      <button class="btn btn-ghost btn-sm" id="clearCol">${esc(t("clearColumn"))}</button>
+    </div>
+    <div class="note">⌨️ ${esc(t("marksHelp"))}</div>
+    <div class="card no-pad"><div class="table-wrap sheet-wrap">
+      <table class="table sheet" id="sheet">
+        <thead>
+          <tr>
+            <th class="sticky-1" rowspan="2">${esc(t("rollNo"))}</th><th class="sticky-2 left" rowspan="2">${esc(t("name"))}</th>
+            ${subjects.map((x) => `<th colspan="${x.components.length + 2}" class="sub-h">${esc(x.name)}</th>`).join("")}
+            ${isClassTeacher(cls) ? `<th rowspan="2">${esc(t("total"))}</th><th rowspan="2">%</th>` : ""}
+          </tr>
+          <tr>${subjects.map((x) => x.components.map((c) => `<th>${esc(c.name)}<div class="sub-max">${fmt(c.max)}</div></th>`).join("") + `<th class="tot-h">${esc(t("total"))}</th><th class="gr-h">${esc(t("grade"))}</th>`).join("")}</tr>
+        </thead>
+        <tbody>
+          ${rows.map((r, ri) => {
+            const tr = r.terms[termId];
+            return `<tr data-sid="${r.student.id}">
+            <td class="sticky-1"><b>${esc(r.student.roll)}</b></td>
+            <td class="sticky-2 left name-cell">${esc(stName(r.student))}</td>
+            ${subjects.map((x) => {
+              const sr = tr.subjects[x.id];
+              return x.components.map((c) => {
+                const key = colKey(termId, x.id, c.id);
+                const v = sr.comps[c.id];
+                return `<td class="mark-td"><input class="mark-input" data-r="${ri}" data-c="${colIndex.get(key)}" data-col="${key}" value="${v === undefined ? "" : esc(v)}" inputmode="decimal" autocomplete="off" /></td>`;
+              }).join("") + `<td class="calc" data-k="tot-${x.id}">${sr.entered ? fmt(sr.total) : ""}</td><td class="calc gr" data-k="gr-${x.id}">${esc(sr.grade)}</td>`;
+            }).join("")}
+            ${isClassTeacher(cls) ? `<td class="calc" data-k="total">${tr.entered ? fmt(tr.total) : ""}</td><td class="calc" data-k="pct">${tr.complete ? fmt(tr.percent) : ""}</td>` : ""}
+          </tr>`;
+          }).join("")}
+        </tbody>
+      </table>
+    </div></div>`;
+
+  const sheet = root.querySelector("#sheet");
+  const refreshRow = (sid) => {
+    const r = computeResults({ ...cls, students: cls.students.filter((x) => x.id === sid) }, s.settings)[0];
+    const tr = r.terms[termId];
+    const row = sheet.querySelector(`tr[data-sid="${sid}"]`);
+    for (const x of subjects) {
+      const sr = tr.subjects[x.id];
+      row.querySelector(`[data-k="tot-${x.id}"]`).textContent = sr.entered ? fmt(sr.total) : "";
+      row.querySelector(`[data-k="gr-${x.id}"]`).textContent = sr.grade;
+    }
+    const tot = row.querySelector('[data-k="total"]');
+    if (tot) { tot.textContent = tr.entered ? fmt(tr.total) : ""; row.querySelector('[data-k="pct"]').textContent = tr.complete ? fmt(tr.percent) : ""; }
+  };
+  const commit = (inp, raw, { undo = true } = {}) => {
+    const sid = inp.closest("tr").dataset.sid;
+    const col = getColumn(cls, inp.dataset.col);
+    const v = parseMark(raw);
+    if (v === null || (typeof v === "number" && v > col.max)) {
+      inp.classList.add("bad");
+      inp.title = v === null ? "?" : t("overMax");
+      return false;
+    }
+    inp.classList.remove("bad");
+    inp.title = "";
+    const cur = cls.marks[sid]?.[col.id];
+    if ((cur ?? "") === v) { inp.value = v; return true; }
+    if (undo) App.pushUndo(cls);
+    cls.marks[sid] = cls.marks[sid] || {};
+    if (v === "") delete cls.marks[sid][col.id];
+    else cls.marks[sid][col.id] = v;
+    inp.value = v;
+    App.save();
+    refreshRow(sid);
+    return true;
+  };
+  const cellAt = (r, c) => sheet.querySelector(`input[data-r="${r}"][data-c="${c}"]`);
+  const move = (inp, dr, dc) => {
+    const n = cellAt(+inp.dataset.r + dr, +inp.dataset.c + dc);
+    if (n) { n.focus(); n.select?.(); }
+  };
+  sheet.querySelectorAll("input.mark-input").forEach((inp) => {
+    inp.addEventListener("focus", () => inp.select());
+    inp.addEventListener("change", () => commit(inp, inp.value));
+    inp.addEventListener("input", () => {
+      const col = getColumn(cls, inp.dataset.col);
+      const v = parseMark(inp.value);
+      inp.classList.toggle("bad", v === null || (typeof v === "number" && v > col.max));
+    });
+    inp.addEventListener("keydown", (e) => {
+      const atStart = inp.selectionStart === 0 && inp.selectionEnd === 0;
+      const atEnd = inp.selectionStart === inp.value.length;
+      const allSel = inp.selectionStart === 0 && inp.selectionEnd === inp.value.length;
+      if (e.key === "Enter") { e.preventDefault(); move(inp, e.shiftKey ? -1 : 1, 0); }
+      else if (e.key === "ArrowDown") { e.preventDefault(); move(inp, 1, 0); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); move(inp, -1, 0); }
+      else if (e.key === "ArrowRight" && (atEnd || allSel)) { e.preventDefault(); move(inp, 0, 1); }
+      else if (e.key === "ArrowLeft" && (atStart || allSel)) { e.preventDefault(); move(inp, 0, -1); }
+    });
+    inp.addEventListener("paste", (e) => {
+      const text = (e.clipboardData || window.clipboardData).getData("text");
+      if (!/[\t\n]/.test(text.trim())) return;
+      e.preventDefault();
+      App.pushUndo(cls);
+      const lines = text.replace(/\r/g, "").replace(/\n$/, "").split("\n");
+      const r0 = +inp.dataset.r, c0 = +inp.dataset.c;
+      let bad = 0;
+      lines.forEach((line, dr) => line.split("\t").forEach((val, dc) => {
+        const target = cellAt(r0 + dr, c0 + dc);
+        if (!target) return;
+        target.value = val.trim();
+        if (!commit(target, val.trim(), { undo: false })) bad++;
+      }));
+      if (bad) UI.toast(`${bad} ⚠`, "err");
+    });
+  });
+  root.querySelectorAll("[data-tterm]").forEach((b) => b.addEventListener("click", () => { App.ui.tableTerm = b.dataset.tterm; App.render(); }));
+  root.querySelector("#undoBtn").addEventListener("click", App.doUndo);
+  root.querySelector("#tblBack").addEventListener("click", () => { Entry.state().mode = null; App.render(); });
+  root.querySelector("#fillAB").addEventListener("click", () => {
+    const key = root.querySelector("#colSubject").value;
+    App.pushUndo(cls);
+    for (const st of cls.students) {
+      cls.marks[st.id] = cls.marks[st.id] || {};
+      if (cls.marks[st.id][key] === undefined) cls.marks[st.id][key] = "AB";
+    }
+    App.save();
+    App.render();
+  });
+  root.querySelector("#clearCol").addEventListener("click", () => {
+    const key = root.querySelector("#colSubject").value;
+    UI.confirm(t("confirmDelete"), () => {
+      App.pushUndo(cls);
+      for (const st of cls.students) if (cls.marks[st.id]) delete cls.marks[st.id][key];
+      App.save();
+      App.render();
+    });
+  });
+}
+
+function statusBadge(status) {
+  return `<span class="badge badge-${status}">${esc(statusLabel(status))}</span>`;
+}
+
+/* ================= OCR ================= */
+function viewOcr(root, cls) {
+  if (!cls.subjects.length || !cls.students.length) {
+    root.innerHTML = `<div class="page-head"><h2>${esc(t("ocr.title"))}</h2></div><div class="card empty big">📷<p>${esc(!cls.subjects.length ? t("step2") : t("noStudents"))}</p></div>`;
+    return;
+  }
+  root.innerHTML = renderOcrView(cls);
+  bindOcrView(root, cls);
+}
+
+/* ================= Settings ================= */
+function viewSettings(root) {
+  const s = App.state.settings;
+  const gradeRows = () =>
+    [...s.grades].sort((a, b) => b.min - a.min).map((g) => `
+      <tr><td><input data-g="label" value="${esc(g.label)}" /></td><td><input data-g="min" type="number" min="0" max="100" value="${g.min}" /></td>
+      <td><button class="icon-btn" data-rmg title="${esc(t("delete"))}">🗑</button></td></tr>`).join("");
+
+  root.innerHTML = `
+    <div class="page-head"><h2>${esc(t("nav.settings"))}</h2></div>
+    ${Auth.current ? `<section class="card acct-row">${Auth.avatar(Auth.current, "lg")}<div class="grow"><b>${esc(Auth.current.name)}</b><div class="muted">${esc(Auth.current.school || "")}</div></div>
+      <div class="row gap wrap"><button class="btn btn-ghost" id="setAcct">👤 ${esc(t("auth.account"))}</button><button class="btn btn-primary" id="setLogout">🚪 ${esc(t("auth.logout"))}</button></div></section>` : ""}
+    <div class="settings-grid">
+      <section class="card">
+        <div class="form-row"><label>${esc(t("schoolName"))}</label><input data-set="schoolName" value="${esc(s.schoolName)}" /></div>
+        <div class="grid-2">
+          <div class="form-row"><label>${esc(t("schoolAddress"))}</label><input data-set="schoolAddress" value="${esc(s.schoolAddress)}" /></div>
+          <div class="form-row"><label>${esc(t("udise"))}</label><input data-set="udise" value="${esc(s.udise || "")}" inputmode="numeric" /></div>
+        </div>
+        <div class="grid-2">
+          <div class="form-row"><label>${esc(t("teacherName"))}</label><input data-set="teacherName" value="${esc(s.teacherName)}" /></div>
+          <div class="form-row"><label>${esc(t("headmasterName"))}</label><input data-set="headmasterName" value="${esc(s.headmasterName)}" /></div>
+        </div>
+        <div class="grid-2">
+          <div class="form-row"><label>${esc(t("academicYear"))}</label><input data-set="academicYear" value="${esc(s.academicYear)}" /></div>
+          <div class="form-row"><label>${esc(t("language"))}</label>
+            <select data-set="lang"><option value="en" ${s.lang === "en" ? "selected" : ""}>English</option><option value="mr" ${s.lang === "mr" ? "selected" : ""}>मराठी</option></select></div>
+        </div>
+        <div class="form-row"><label>${esc(t("nameLang"))}</label>
+          <select data-set="nameLang"><option value="mr" ${(s.nameLang || "mr") === "mr" ? "selected" : ""}>मराठी (आरव सुनील पाटील)</option><option value="en" ${s.nameLang === "en" ? "selected" : ""}>English (AARAV SUNIL PATIL)</option></select></div>
+        <label class="check"><input type="checkbox" data-set="marathiDigits" ${s.marathiDigits ? "checked" : ""}/> ${esc(t("marathiDigits"))}</label>
+      </section>
+
+      <section class="card">
+        <h3>${esc(t("gradeScale"))}</h3>
+        <table class="table compact"><thead><tr><th>${esc(t("gradeLabel"))}</th><th>${esc(t("minPercent"))}</th><th></th></tr></thead><tbody id="gradeBody">${gradeRows()}</tbody></table>
+        <div class="row gap"><button class="btn btn-ghost btn-sm" id="addGrade">＋ ${esc(t("addGrade"))}</button><button class="btn btn-primary btn-sm" id="saveGrades">${esc(t("save"))}</button></div>
+        <div class="grid-2 mt">
+          <div class="form-row"><label>${esc(t("set.subjectPass"))}</label><input type="number" min="0" max="100" data-set="subjectPassPercent" value="${s.subjectPassPercent ?? 33}" /></div>
+          <div class="form-row"><label>${esc(t("overallPass"))}</label><input type="number" min="0" max="100" data-set="overallPassPercent" value="${s.overallPassPercent}" /></div>
+        </div>
+        <label class="check"><input type="checkbox" data-set="showRank" ${s.showRank !== false ? "checked" : ""}/> ${esc(t("set.showRank"))}</label>
+        <button class="btn btn-ghost btn-sm" id="maGrades">↺ ${esc(t("set.mhGrades"))}</button>
+      </section>
+
+      <section class="card">
+        <h3>${esc(t("classesCount"))}</h3>
+        ${selectionBar(App.ui.sel.classes.size, [{ id: "selDelete", label: "🗑 " + t("deleteSelected"), cls: "btn-danger" }])}
+        <ul class="plain-list">
+          ${App.state.classes.map((c) => `<li><label class="check grow"><input type="checkbox" data-sel="${c.id}" ${App.ui.sel.classes.has(c.id) ? "checked" : ""}/> ${esc(classLabel(c))} <small class="muted">· ${esc(c.role === "subject" ? t("cls.roleSubjectShort") : t("cls.roleClassShort"))}</small></label><button class="btn btn-ghost btn-sm" data-edit-class="${c.id}">✏️ ${esc(t("edit"))}</button></li>`).join("")}
+        </ul>
+        <button class="btn btn-ghost btn-sm" data-add-class>＋ ${esc(t("addClass"))}</button>
+      </section>
+
+      <section class="card">
+        <h3>${esc(t("backup"))}</h3>
+        <p class="muted small">🔒 ${esc(t("dataNote"))}</p>
+        <div class="row gap wrap">
+          <button class="btn btn-primary" id="backup">💾 ${esc(t("backupDownload"))}</button>
+          <button class="btn btn-ghost" id="restore">♻️ ${esc(t("backupRestore"))}</button>
+        </div>
+        <hr />
+        <button class="btn btn-danger-ghost" id="reset">⚠️ ${esc(t("resetAll"))}</button>
+      </section>
+    </div>`;
+
+  root.querySelectorAll("[data-set]").forEach((el) =>
+    el.addEventListener("change", () => {
+      const k = el.dataset.set;
+      s[k] = el.type === "checkbox" ? el.checked : el.type === "number" ? +el.value : el.value.trim();
+      App.save();
+      App.render();
+      UI.toast(t("saved"));
+    })
+  );
+  const bindGradeRm = () => root.querySelectorAll("[data-rmg]").forEach((b) => (b.onclick = () => b.closest("tr").remove()));
+  bindGradeRm();
+  root.querySelector("#addGrade").addEventListener("click", () => {
+    root.querySelector("#gradeBody").insertAdjacentHTML("beforeend", `<tr><td><input data-g="label" /></td><td><input data-g="min" type="number" min="0" max="100" /></td><td><button class="icon-btn" data-rmg>🗑</button></td></tr>`);
+    bindGradeRm();
+  });
+  root.querySelector("#maGrades").addEventListener("click", () => { s.grades = DEFAULT_GRADES.map((g) => ({ ...g })); App.save(); App.render(); UI.toast(t("saved")); });
+  root.querySelector("#saveGrades").addEventListener("click", () => {
+    const grades = [...root.querySelectorAll("#gradeBody tr")]
+      .map((tr) => ({ label: tr.querySelector('[data-g="label"]').value.trim(), min: +tr.querySelector('[data-g="min"]').value }))
+      .filter((g) => g.label && isFinite(g.min));
+    if (!grades.length) return;
+    if (!grades.some((g) => g.min === 0)) grades.push({ label: grades.sort((a, b) => a.min - b.min)[0].label, min: 0 });
+    s.grades = grades;
+    App.save();
+    App.render();
+    UI.toast(t("saved"));
+  });
+  root.querySelector("[data-add-class]").addEventListener("click", () => openClassModal());
+  root.querySelectorAll("[data-edit-class]").forEach((b) => b.addEventListener("click", () => openClassModal(App.state.classes.find((c) => c.id === b.dataset.editClass))));
+  bindSelection(root, App.ui.sel.classes, App.state.classes.map((c) => c.id));
+  root.querySelector("#selDelete")?.addEventListener("click", () => {
+    const ids = [...App.ui.sel.classes];
+    UI.confirm(t("confirmDeleteN", { n: fmt(ids.length) }), () => {
+      const snap = JSON.stringify({ classes: App.state.classes, activeClassId: App.state.activeClassId });
+      App.state.classes = App.state.classes.filter((c) => !ids.includes(c.id));
+      if (!App.state.classes.some((c) => c.id === App.state.activeClassId)) App.state.activeClassId = App.state.classes[0]?.id || null;
+      App.ui.sel.classes.clear();
+      App.save();
+      App.render();
+      UI.toast(t("deletedN", { n: fmt(ids.length) }), "ok", {
+        label: "↶ " + t("undo"),
+        onClick: () => { Object.assign(App.state, JSON.parse(snap)); App.save(); App.render(); },
+      });
+    });
+  });
+  root.querySelector("#setAcct")?.addEventListener("click", () => Auth.openMenu());
+  root.querySelector("#setLogout")?.addEventListener("click", () => Auth.logout());
+  root.querySelector("#backup").addEventListener("click", () => {
+    const d = new Date().toISOString().slice(0, 10);
+    UI.download(`school-result-backup-${d}.json`, JSON.stringify(App.state, null, 2), "application/json");
+  });
+  root.querySelector("#restore").addEventListener("click", () =>
+    UI.pickFile(".json,application/json", async (f) => {
+      try {
+        const data = JSON.parse(await f.text());
+        if (!data.classes || !data.settings) throw new Error("Invalid backup file");
+        App.state = Store.normalize(data);
+        App.save();
+        App.render();
+        UI.toast(t("restored"));
+      } catch (e) {
+        UI.toast(e.message, "err");
+      }
+    })
+  );
+  root.querySelector("#reset").addEventListener("click", () =>
+    UI.confirm(t("resetConfirm"), () => {
+      const lang = s.lang;
+      App.state = defaultState();
+      App.state.settings.lang = lang;
+      App.save();
+      App.render();
+    })
+  );
+}
+
+document.addEventListener("DOMContentLoaded", () => Auth.start(App.init));
+
+// Offline support
+if ("serviceWorker" in navigator && location.protocol === "https:" && !window.Capacitor) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+}

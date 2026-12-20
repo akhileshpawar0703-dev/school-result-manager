@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#1e3a8a" />
+  <meta name="description" content="Simple student records and result management for school teachers, with OCR marks scanning. English & Marathi." />
+  <title>School Result Manager | शाळा निकाल व्यवस्थापक</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body class="auth-mode">
+  <div id="authRoot" class="no-print"></div>
+
+  <header class="topbar no-print">
+    <button class="icon-btn menu-toggle" id="menuToggle" aria-label="Menu" hidden>☰</button>
+    <div class="brand">
+      <img src="icons/icon.svg" alt="" class="brand-logo" />
+      <div>
+        <div class="brand-name" data-i18n="appName">School Result Manager</div>
+        <div class="brand-tag" id="brandSchool" data-i18n="appTagline"></div>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <span class="saved-dot" id="savedDot" data-i18n="autoSaved"></span>
+      <select id="classSelect" class="class-select" aria-label="Class"></select>
+      <div class="size-toggle" role="group" data-i18n-title="textSize">
+        <button data-size="-1" aria-label="Smaller text">A−</button>
+        <button data-size="1" aria-label="Bigger text">A+</button>
+      </div>
+      <button class="help-btn" id="helpBtn" data-i18n-title="help">?</button>
+      <div class="lang-toggle" role="group" aria-label="Language">
+        <button data-lang="en">EN</button>
+        <button data-lang="mr">मराठी</button>
+      </div>
+      <button class="acct-btn" id="acctBtn" data-i18n-title="auth.account"></button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav class="sidebar no-print" id="sidebar">
+      <a href="#dashboard" data-view="dashboard"><span class="ico">🏠</span><span data-i18n="nav.dashboard">Dashboard</span></a>
+      <a href="#register" data-view="register"><span class="ico">📋</span><span data-i18n="nav.register">School register</span></a>
+      <a href="#students" data-view="students"><span class="ico">👨‍🎓</span><span data-i18n="nav.students">Students</span></a>
+      <a href="#marks" data-view="marks"><span class="ico">✍️</span><span data-i18n="nav.marks">Marks Entry</span></a>
+      <a href="#results" data-view="results"><span class="ico">📊</span><span data-i18n="nav.results">Results</span></a>
+      <a href="#share" data-view="share"><span class="ico">📤</span><span data-i18n="nav.share">Share</span></a>
+      <a href="#settings" data-view="settings"><span class="ico">⚙️</span><span data-i18n="nav.settings">Settings</span></a>
+      <button class="side-logout" id="sideLogout"><span class="ico">🚪</span><span data-i18n="auth.logout">Sign out</span></button>
+    </nav>
+    <main id="view" class="main no-print"></main>
+  </div>
+
+  <div id="modalRoot" class="no-print"></div>
+  <div id="toastRoot" class="toast-root no-print"></div>
+  <div id="printArea" class="print-only"></div>
+
+  <!-- Libraries (loaded from CDN) -->
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js" defer></script>
+
+  <script src="js/i18n.js" defer></script>
+  <script src="js/store.js" defer></script>
+  <script src="js/auth.js" defer></script>
+  <script src="js/calc.js" defer></script>
+  <script src="js/translit.js" defer></script>
+  <script src="js/ui.js" defer></script>
+  <script src="js/excel.js" defer></script>
+  <script src="js/tableocr.js" defer></script>
+  <script src="js/ocr.js" defer></script>
+  <script src="js/native.js" defer></script>
+  <script src="js/print.js" defer></script>
+  <script src="js/entry.js" defer></script>
+  <script src="js/schoolimport.js" defer></script>
+  <script src="js/register.js" defer></script>
+  <script src="js/resultview.js" defer></script>
+  <script src="js/share.js" defer></script>
+  <script src="js/me.js" defer></script>
+  <script src="js/app.js" defer></script>
+</body>
+</html>

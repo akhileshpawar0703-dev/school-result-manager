@@ -1,0 +1,8 @@
+{
+  "appId": "com.akhileshpawar.resultmanager",
+  "appName": "Result Manager",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false
+  }
+}
