@@ -63,6 +63,7 @@ const App = {
       }
     });
     App.route();
+    GDrive.init();
   },
 
   route() {
@@ -76,6 +77,7 @@ const App = {
   save() {
     Auth.sync(App.state.settings);
     if (Store.save(App.state)) {
+      GDrive.changed();
       const dot = document.getElementById("savedDot");
       if (dot) {
         dot.classList.add("show");
@@ -124,6 +126,7 @@ const App = {
     document.getElementById("brandSchool").textContent = s.settings.schoolName || t("appTagline");
     const acc = Auth.current;
     if (acc) document.getElementById("acctBtn").innerHTML = `${Auth.avatar(acc)}<span class="acct-name">${esc(acc.name.split(" ")[0])}</span>`;
+    GDrive.paint();
     document.body.classList.toggle("lang-mr", s.settings.lang === "mr");
 
     const sel = document.getElementById("classSelect");
@@ -388,7 +391,7 @@ function viewDashboard(root, cls) {
           <button class="icon-btn" data-edit-class="${c.id}" title="${esc(t("edit"))}">✏️</button>
         </div>`).join("")}
     </div>` : ""}
-    <p class="muted small center mt">🔒 ${esc(t("dataNote"))}</p>`;
+    <p class="muted small center mt">🔒 ${esc(t(Auth.current?.google ? "g.dataNote" : "dataNote"))}</p>`;
   root.querySelectorAll("[data-add-class]").forEach((b) => b.addEventListener("click", () => openClassModal()));
   root.querySelector("[data-wizard]")?.addEventListener("click", () => { App.wizard = null; viewWizard(root); });
   root.querySelector("#dashHelp").addEventListener("click", openHelp);
@@ -1076,7 +1079,7 @@ function viewSettings(root) {
 
   root.innerHTML = `
     <div class="page-head"><h2>${esc(t("nav.settings"))}</h2></div>
-    ${Auth.current ? `<section class="card acct-row">${Auth.avatar(Auth.current, "lg")}<div class="grow"><b>${esc(Auth.current.name)}</b><div class="muted">${esc(Auth.current.school || "")}</div></div>
+    ${Auth.current ? `<section class="card acct-row">${Auth.avatar(Auth.current, "lg")}<div class="grow"><b>${esc(Auth.current.name)}</b><div class="muted">${esc(Auth.current.school || "")}</div>${Auth.current.google ? `<div class="g-line">☁️ ${esc(t("g.savedIn", { email: Auth.current.google.email }))}</div>` : ""}</div>
       <div class="row gap wrap"><button class="btn btn-ghost" id="setAcct">👤 ${esc(t("auth.account"))}</button><button class="btn btn-primary" id="setLogout">🚪 ${esc(t("auth.logout"))}</button></div></section>` : ""}
     <div class="settings-grid">
       <section class="card">
@@ -1122,7 +1125,7 @@ function viewSettings(root) {
 
       <section class="card">
         <h3>${esc(t("backup"))}</h3>
-        <p class="muted small">🔒 ${esc(t("dataNote"))}</p>
+        <p class="muted small">🔒 ${esc(t(Auth.current?.google ? "g.dataNote" : "dataNote"))}</p>
         <div class="row gap wrap">
           <button class="btn btn-primary" id="backup">💾 ${esc(t("backupDownload"))}</button>
           <button class="btn btn-ghost" id="restore">♻️ ${esc(t("backupRestore"))}</button>

@@ -50,6 +50,16 @@ No server and no login: data stays on the device.
   standard; change any subject's parts, maximum marks, pass %, and whether it counts in the grand total
 - Maharashtra 9-point grades A-1 … E-2 (editable)
 
+**Google login – data in each teacher's own Google Drive** (web app, once a Google client ID is set)
+- *Sign in with Google* → the teacher's data is saved in their own Drive, in a folder **School Result Manager**
+  (file `school-result-data.json`). The app asks only for the `drive.file` permission: it sees only the files it made.
+- Same data on any phone or computer: sign in with Google there and the data comes down from Drive.
+- A 4-digit PIN for quick opening on each device; it works without internet, and changes go to Drive when online
+  (☁️ status button in the top bar: ✓ saved / Connect / Offline).
+- Changed on two devices at once → the teacher chooses which copy to keep; the other is kept as a backup file in Drive.
+- Existing PIN accounts: *My account → Save in Google Drive*. Forgot PIN → sign in with Google again.
+- The Android app keeps PIN accounts only (Google does not allow its sign-in page inside an app's web view).
+
 **Class teacher and subject teachers – no settings needed**
 - After uploading the school list, one simple screen **"My classes & subjects"**: tap the class you are
   class teacher of, and tap the subjects you teach in other classes. Only those class lists are made.
@@ -152,9 +162,23 @@ In the app, Excel/CSV exports and backups open Android's **Share / Save** sheet,
 service (printer or *Save as PDF*). The APK is a debug-signed build, fine for installing directly on phones;
 publishing on Google Play needs a release signing key.
 
+## Google login and Google Drive – one-time setup
+
+Google login appears only when `js/config.js` has a Google OAuth client ID:
+
+1. Open <https://console.cloud.google.com> with the Google account that should own the app, and create a project
+   (for example *School Result Manager*).
+2. **APIs & Services → Library** → *Google Drive API* → **Enable**.
+3. **Google Auth Platform** (OAuth consent screen) → *Get started*: app name, support e-mail, audience **External**.
+4. **Data access** → add the scope `.../auth/drive.file` (non-sensitive) → Save.
+5. **Audience** → **Publish app** (otherwise only the test users you list can sign in).
+6. **Clients** → *Create client* → **Web application** → *Authorized JavaScript origins*:
+   `https://akhileshpawar0703-dev.github.io` (add `http://localhost:8080` for testing) → Create.
+7. Copy the client ID (`….apps.googleusercontent.com`) into `js/config.js` → `googleClientId`. It is not a secret.
+
 ## Data & privacy
 
-All data is stored only in the browser of the device you use (localStorage), separately for each teacher account. Nothing is uploaded to any server; OCR runs on the device too.
+All data is stored in the browser of the device you use (localStorage), separately for each teacher account. With Google login it is also saved in the teacher's own Google Drive; nothing goes to any other server. OCR runs on the device too.
 The PIN is stored only as a salted hash. It stops other people from opening a teacher's data in the app; it is not encryption of the stored data. Clearing browser data deletes it — **use Settings → Download Backup regularly.**
 
 ## Tech
@@ -178,6 +202,8 @@ js/resultview.js    full result (2 rows per student), mark lists, Excel/PDF expo
 js/share.js         sharing class files / marks / patterns between teachers
 js/me.js            "My classes & subjects" screen and the one-line role question
 js/auth.js          welcome, sign-up, PIN sign-in, forgot PIN, accounts per teacher
+js/gdrive.js        Google sign-in and saving to / reading from the teacher's Google Drive
+js/config.js        Google client ID (empty = no Google login)
 js/schoolimport.js  student list upload (UDISE+ whole school or one class; Excel / CSV / PDF)
 js/register.js      school register (UDISE+ details), student details page, Marathi name editing
 js/translit.js      English -> Marathi names (built-in name list + spelling rules + learned corrections)

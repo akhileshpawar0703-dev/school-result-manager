@@ -195,8 +195,10 @@ const Store = {
     return s;
   },
 
-  save(state) {
+  /** stamp: mark the data as changed now (used to keep Google Drive and the device in step) */
+  save(state, { stamp = true } = {}) {
     try {
+      if (stamp) state.updatedAt = Date.now();
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       return true;
     } catch (e) {

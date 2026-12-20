@@ -1,8 +1,8 @@
 /* Service worker: lets the app open offline after the first visit */
-const CACHE = "srm-v8";
+const CACHE = "srm-v9";
 const SHELL = [
   "./", "index.html", "css/style.css", "manifest.webmanifest", "icons/icon.svg",
-  "js/i18n.js", "js/store.js", "js/auth.js", "js/calc.js", "js/ui.js", "js/excel.js", "js/tableocr.js", "js/ocr.js", "js/native.js", "js/entry.js", "js/schoolimport.js", "js/translit.js", "js/register.js", "js/resultview.js", "js/share.js", "js/me.js", "vendor/pdfjs/pdf.min.js", "vendor/pdfjs/pdf.worker.min.js", "models/digits-model.json", "models/digits-model-b.json", "js/print.js", "js/app.js",
+  "js/i18n.js", "js/store.js", "js/config.js", "js/auth.js", "js/gdrive.js", "js/calc.js", "js/ui.js", "js/excel.js", "js/tableocr.js", "js/ocr.js", "js/native.js", "js/entry.js", "js/schoolimport.js", "js/translit.js", "js/register.js", "js/resultview.js", "js/share.js", "js/me.js", "vendor/pdfjs/pdf.min.js", "vendor/pdfjs/pdf.worker.min.js", "models/digits-model.json", "models/digits-model-b.json", "js/print.js", "js/app.js",
 ];
 
 self.addEventListener("install", (e) => {
@@ -18,7 +18,8 @@ self.addEventListener("activate", (e) => {
 // Network first for app files (so updates show up), cache fallback when offline.
 self.addEventListener("fetch", (e) => {
   const req = e.request;
-  if (req.method !== "GET") return;
+  // never cache Google sign-in or Google Drive traffic (it carries the teacher's data and tokens)
+  if (req.method !== "GET" || /^(www|oauth2|content)\.googleapis\.com$|^accounts\.google\.com$/.test(new URL(req.url).hostname)) return;
   e.respondWith(
     fetch(req)
       .then((res) => {
