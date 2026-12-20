@@ -46,8 +46,13 @@ No server and no login: data stays on the device.
 - Two **सत्र** per year (प्रथम सत्र, द्वितीय सत्र) – rename them or add more
 - Every subject is made of **parts**: आकारिक मूल्यमापन + संकलित मूल्यमापन → एकूण → श्रेणी
 - कला, कार्यानुभव, शारीरिक शिक्षण: only आकारिक → एकूण → श्रेणी
-- Ready-made patterns by standard (1–2: 70+30, 3–4: 60+40, 5–8: 50+50, 9–10: 20+80) and the usual subjects of each
-  standard; change any subject's parts, maximum marks, pass %, and whether it counts in the grand total
+- Patterns by standard as in the CCE GR of 20 Aug 2010 (per सत्र, आकारिक + संकलित):
+  1–2: 70+30, 3–4: 60+40, 5–6: 50+50, **7–8: 40+60** (9–10: 20+80), and the usual subjects of each standard
+- Optional: संकलित in two parts as in the GR table – **तोंडी/प्रात्यक्षिक 10 + लेखी** (20 / 30 / 40 / 50)
+- Class settings show the official गुणदान तक्ता and warn when a class does not follow it
+- **इ. 5 वी व 8 वी** (GR 7 Dec 2023): the second-term संकलित is the annual exam; each subject needs at least 35 %
+  (18 of 50, 21 of 60). The result shows "वार्षिक परीक्षा: उत्तीर्ण" or "पुनर्परीक्षा: <subjects>"
+- Change any subject's parts, maximum marks, pass %, and whether it counts in the grand total
 - Maharashtra 9-point grades A-1 … E-2 (editable)
 
 **Google login – data in each teacher's own Google Drive** (web app, once a Google client ID is set)

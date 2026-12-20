@@ -201,7 +201,7 @@ function viewWizard(root) {
   const st = steps[W.step];
   const level = classLevel(W.className);
   if (!W.subjects) W.subjects = new Set(defaultSubjectNames(level, lang));
-  if (!W.pattern) W.pattern = PATTERN_PRESETS.find((p) => [p.ak, p.sa].join() === patternFor(level).join())?.id || "5-8";
+  if (!W.pattern) W.pattern = PATTERN_PRESETS.find((p) => [p.ak, p.sa].join() === patternFor(level).join())?.id || "5-6";
   const subjList = [...new Set([...defaultSubjectNames(level, lang), ...WIZ_SUBJECTS[lang], ...defaultSubjectNames(null, lang), ...W.subjects])];
   let body = "";
   if (st === "start") {
@@ -421,11 +421,34 @@ function openClassModal(existing, opts = {}) {
 
   const typeOf = (sub) => {
     const ids = sub.components.map((c) => c.id).join(",");
-    return ids === "ak,sa" ? "aksa" : ids === "ak" ? "ak" : "custom";
+    return ids === "ak,sa" ? "aksa" : ids === "ak,so,sw" ? "split" : ids === "ak" ? "ak" : "custom";
   };
   const presetFromName = () => {
     const lv = classLevel(draft.name);
-    return PATTERN_PRESETS.find((p) => [p.ak, p.sa].join() === patternFor(lv).join())?.id || "5-8";
+    return PATTERN_PRESETS.find((p) => [p.ak, p.sa].join() === patternFor(lv).join())?.id || "5-6";
+  };
+  const comp = (sub, id) => sub.components.find((c) => c.id === id);
+  const saMax = (sub) => SUMMATIVE_IDS.reduce((n, id) => n + (comp(sub, id)?.max || 0), 0);
+  /** a class of इ. 7–8 still on the old 50 + 50 */
+  const oldPattern = () => {
+    const lv = classLevel(draft.name);
+    if (lv === null || lv > 8) return false;
+    const [a, b] = patternFor(lv);
+    return draft.subjects.some((x) => x.kind !== "co" && comp(x, "ak") && saMax(x) && (comp(x, "ak").max !== a || saMax(x) !== b));
+  };
+  const grTable = () => {
+    const lv = classLevel(draft.name);
+    const rows = [["1-2", 70, 30], ["3-4", 60, 40], ["5-6", 50, 50], ["7-8", 40, 60]];
+    const hit = (id) => { const [a, b] = id.split("-").map(Number); return lv !== null && lv >= a && lv <= b; };
+    return `<details class="gr-table" ${lv !== null && lv <= 8 && oldPattern() ? "open" : ""}>
+      <summary>📋 ${esc(t("gr.title"))}</summary>
+      <div class="table-wrap"><table class="table compact">
+        <thead><tr><th>${esc(t("gr.std"))}</th><th>${esc(cn.ak)}</th><th>${esc(t("gr.oral"))}</th><th>${esc(t("gr.written"))}</th><th>${esc(t("gr.saTotal"))}</th><th>${esc(t("total"))}</th></tr></thead>
+        <tbody>${rows.map(([id, a, b]) => `<tr class="${hit(id) ? "hit" : ""}"><td>${esc(t("gr.stdN", { s: id }))}</td><td>${a}</td><td>${SA_ORAL}</td><td>${b - SA_ORAL}</td><td>${b}</td><td>100</td></tr>`).join("")}
+          <tr><td>${esc(t("gr.co"))}</td><td>100</td><td>–</td><td>–</td><td>–</td><td>100</td></tr></tbody>
+      </table></div>
+      <ul class="small muted gr-notes"><li>${esc(t("gr.n1"))}</li><li>${esc(t("gr.n2"))}</li><li>${esc(t("gr.n3"))}</li><li>${esc(t("gr.n4"))}</li></ul>
+    </details>`;
   };
   const fillDefaults = () => {
     const lv = classLevel(draft.name);
@@ -443,11 +466,14 @@ function openClassModal(existing, opts = {}) {
         <td><input data-f="name" value="${esc(sub.name)}" /></td>
         <td><select data-f="type">
           <option value="aksa" ${ty === "aksa" ? "selected" : ""}>${esc(cn.ak)} + ${esc(cn.sa)}</option>
+          <option value="split" ${ty === "split" ? "selected" : ""}>${esc(t("cls.splitType", { a: cn.ak }))}</option>
           <option value="ak" ${ty === "ak" ? "selected" : ""}>${esc(t("cls.onlyAk", { a: cn.ak }))}</option>
           <option value="custom" ${ty === "custom" ? "selected" : ""}>${esc(t("cls.custom"))}</option>
         </select></td>
         <td>${ty !== "custom" && ak ? `<input data-f="akmax" type="number" min="0" value="${ak.max}" />` : ""}</td>
-        <td>${ty === "aksa" && sa ? `<input data-f="samax" type="number" min="0" value="${sa.max}" />` : ty === "custom" ? `<small>${sub.components.map((c) => esc(c.name) + " " + c.max).join(" + ")}</small>` : "–"}</td>
+        <td>${ty === "aksa" && sa ? `<input data-f="samax" type="number" min="0" value="${sa.max}" />`
+          : ty === "split" ? `<span class="nowrap split-in"><input data-f="somax" type="number" min="0" value="${comp(sub, "so").max}" title="${esc(cn.so)}" /> + <input data-f="swmax" type="number" min="0" value="${comp(sub, "sw").max}" title="${esc(cn.sw)}" /></span>`
+          : ty === "custom" ? `<small>${sub.components.map((c) => esc(c.name) + " " + c.max).join(" + ")}</small>` : "–"}</td>
         <td class="nowrap"><b>${subjectMax(sub)}</b></td>
         <td class="nowrap"><button class="icon-btn" data-parts="${i}" title="${esc(t("cls.parts"))}">⚙️</button><button class="icon-btn" data-rm="${i}" title="${esc(t("delete"))}">🗑</button></td>
       </tr>
@@ -487,17 +513,20 @@ function openClassModal(existing, opts = {}) {
     <div class="row space wrap mt"><h4>📚 ${esc(t("subjects"))}</h4>
       <div class="row gap wrap">
         <select id="cPreset">${PATTERN_PRESETS.map((p) => `<option value="${p.id}" ${p.id === presetFromName() ? "selected" : ""}>${esc(t("cls.preset", { s: p.id, a: p.ak, b: p.sa }))}</option>`).join("")}</select>
+        <label class="check small nomargin"><input type="checkbox" id="cSplit" ${draft.subjects.some((x) => typeOf(x) === "split") ? "checked" : ""} /> ${esc(t("cls.split"))}</label>
         <button class="btn btn-ghost btn-sm" id="applyPreset">${esc(t("cls.applyPreset"))}</button>
         ${others.length ? `<select id="cCopy"><option value="">${esc(t("copySubjectsFrom"))}…</option>${others.map((c) => `<option value="${c.id}">${esc(classLabel(c))}</option>`).join("")}</select>` : ""}
       </div>
     </div>
+    ${oldPattern() ? `<p class="note small">⚠️ ${esc(t("gr.fix", { s: classLevel(draft.name), a: patternFor(classLevel(draft.name))[0], b: patternFor(classLevel(draft.name))[1] }))}</p>` : ""}
     ${draft.role === "subject" ? `<p class="note small">☑ ${esc(t("cls.tickMine"))}</p>` : ""}
     <div class="table-wrap"><table class="table compact subj-table">
       <thead><tr>${draft.role === "subject" ? `<th>${esc(t("cls.mine"))}</th>` : ""}<th>${esc(t("subject"))}</th><th>${esc(t("cls.type"))}</th><th>${esc(cn.ak)}</th><th>${esc(cn.sa)}</th><th>${esc(t("total"))}</th><th></th></tr></thead>
       <tbody id="subjBody">${subjRows()}</tbody>
     </table></div>
     <div class="row gap wrap"><button class="btn btn-ghost btn-sm" id="addSubj">＋ ${esc(t("addSubject"))}</button>
-      <button class="btn btn-ghost btn-sm" id="resetSubj">↺ ${esc(t("cls.defaults"))}</button></div>`;
+      <button class="btn btn-ghost btn-sm" id="resetSubj">↺ ${esc(t("cls.defaults"))}</button></div>
+    ${grTable()}`;
 
   /** read everything typed so far into draft */
   const read = (m) => {
@@ -512,6 +541,9 @@ function openClassModal(existing, opts = {}) {
       const ak = tr.querySelector('[data-f="akmax"]'), sa = tr.querySelector('[data-f="samax"]');
       if (ak) sub.components.find((c) => c.id === "ak").max = +ak.value || 0;
       if (sa) sub.components.find((c) => c.id === "sa").max = +sa.value || 0;
+      const so = tr.querySelector('[data-f="somax"]'), sw = tr.querySelector('[data-f="swmax"]');
+      if (so) comp(sub, "so").max = +so.value || 0;
+      if (sw) comp(sub, "sw").max = +sw.value || 0;
       const mine = tr.querySelector("[data-mine]");
       if (mine) {
         draft.mySubjects = draft.mySubjects.filter((x) => x !== sub.id);
@@ -545,8 +577,10 @@ function openClassModal(existing, opts = {}) {
       read(m);
       const sub = draft.subjects[+sel.closest("tr").dataset.i];
       const ak = sub.components.find((c) => c.id === "ak")?.max ?? patternFor(classLevel(draft.name))[0];
-      const sa = sub.components.find((c) => c.id === "sa")?.max ?? patternFor(classLevel(draft.name))[1];
-      if (sel.value === "aksa") sub.components = [{ id: "ak", name: cn.ak, max: ak === 100 ? patternFor(classLevel(draft.name))[0] : ak }, { id: "sa", name: cn.sa, max: sa }];
+      const sa = saMax(sub) || patternFor(classLevel(draft.name))[1];
+      const akN = ak === 100 ? patternFor(classLevel(draft.name))[0] : ak;
+      if (sel.value === "aksa") sub.components = patternComponents(akN, sa, lang, false);
+      else if (sel.value === "split") sub.components = patternComponents(akN, sa, lang, true);
       else if (sel.value === "ak") sub.components = [{ id: "ak", name: cn.ak, max: 100 }];
       else openSub = +sel.closest("tr").dataset.i;
       redraw(m);
@@ -569,9 +603,10 @@ function openClassModal(existing, opts = {}) {
     m.querySelector("#applyPreset").addEventListener("click", () => {
       read(m);
       const p = PATTERN_PRESETS.find((x) => x.id === m.querySelector("#cPreset").value);
+      const split = m.querySelector("#cSplit").checked;
       for (const sub of draft.subjects) {
-        const ak = sub.components.find((c) => c.id === "ak"), sa = sub.components.find((c) => c.id === "sa");
-        if (ak && sa) { ak.max = p.ak; sa.max = p.sa; }
+        const ty = typeOf(sub);
+        if (ty === "aksa" || ty === "split") sub.components = patternComponents(p.ak, p.sa, lang, split);
       }
       redraw(m);
     });

@@ -61,6 +61,13 @@ function printTitle(cls, title) {
 }
 
 /* ---------- full result: 2 rows (सत्र) per student ---------- */
+/** इ. 5 वी / 8 वी annual exam outcome, e.g. "वार्षिक परीक्षा: उत्तीर्ण" or "पुनर्परीक्षा: गणित, इंग्रजी" */
+function annualText(cls, r) {
+  if (!r.annual || !r.annual.done) return "";
+  if (!r.annual.failed.length) return t("ann.pass");
+  return t("ann.re", { s: r.annual.failed.map((id) => cls.subjects.find((x) => x.id === id)?.name || "").join(", ") });
+}
+
 function buildResultSpec(cls, rows, { selectable = false, sel = null, screen = false } = {}) {
   const s = App.state.settings;
   const showRank = s.showRank !== false;
@@ -98,8 +105,9 @@ function buildResultSpec(cls, rows, { selectable = false, sel = null, screen = f
       cells.push({ t: tr.entered ? tr.total : "", c: "tot" }, { t: tr.complete ? tr.percent : "" }, { t: tr.grade, c: "gr" });
       if (ti === 0) {
         cells.push({
-          t: r.status === "incomplete" ? "" : `${statusLabel(r.status)} ${r.percent}% ${r.grade}`, rs: nT, c: "res-cell",
-          h: r.status === "incomplete" ? "" : `${screen ? statusBadge(r.status) : `<b>${esc(statusLabel(r.status))}</b>`}<div class="small">${fmt(r.percent)}% · ${esc(r.grade)}</div>`,
+          t: (r.status === "incomplete" ? "" : `${statusLabel(r.status)} ${r.percent}% ${r.grade}`) + (annualText(cls, r) ? ` · ${annualText(cls, r)}` : ""), rs: nT, c: "res-cell",
+          h: (r.status === "incomplete" ? "" : `${screen ? statusBadge(r.status) : `<b>${esc(statusLabel(r.status))}</b>`}<div class="small">${fmt(r.percent)}% · ${esc(r.grade)}</div>`)
+            + (annualText(cls, r) ? `<div class="ann ${r.annual.failed.length ? "re" : "ok"}">${esc(annualText(cls, r))}</div>` : ""),
         });
       }
       body.push({ cells, cls: ti === 0 ? "first-term" : "next-term", attrs: ti === 0 && selectable ? ` data-row="${r.student.id}"` : "" });
@@ -186,6 +194,11 @@ function viewResults(root, cls) {
       <div class="stat"><div class="stat-label">${esc(t("passPercent"))}</div><div class="stat-val">${fmt(stats.passPercent)}%</div></div>
       <div class="stat"><div class="stat-label">${esc(t("average"))} %</div><div class="stat-val">${fmt(stats.avgPercent)}%</div></div>
     </div>
+    ${annualExamTerm(cls) ? (() => {
+      const re = all.filter((r) => r.annual?.done && r.annual.failed.length).length;
+      const lv = classLevel(cls.name);
+      return `<p class="note small">📝 ${esc(t("ann.note", { s: lv, term: annualExamTerm(cls).name, p: App.state.settings.annualPassPercent ?? 35 }))}${re ? ` <b>${esc(t("ann.count", { n: fmt(re) }))}</b>` : ""}</p>`;
+    })() : ""}
     <div class="toolbar">
       <input type="search" id="search" class="search" placeholder="${esc(t("search"))}" value="${esc(App.ui.search)}" />
       <div class="seg">

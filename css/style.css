@@ -598,6 +598,22 @@ body:not(.auth-mode) #authRoot { display: none; }
 .keep-card span { font-size: 2rem; }
 .keep-card small { color: var(--muted); }
 
+
+/* ---------- गुणदान तक्ता & annual exam ---------- */
+.gr-table { margin-top: 14px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; background: #fafbff; }
+.gr-table summary { cursor: pointer; font-weight: 600; color: var(--primary); }
+.gr-table table { margin-top: 8px; }
+.gr-table td, .gr-table th { text-align: center; }
+.gr-table td:first-child { text-align: left; }
+.gr-table tr.hit td { background: var(--primary-50); font-weight: 700; }
+.gr-notes { margin: 8px 0 2px; padding-left: 18px; }
+.gr-notes li { margin: 3px 0; }
+.split-in input { width: 56px; }
+.nomargin { margin: 0; }
+.res-cell .ann { font-size: .75rem; font-weight: 600; margin-top: 2px; white-space: normal; }
+.res-cell .ann.ok { color: var(--green); }
+.res-cell .ann.re { color: var(--red); }
+
 /* ---------- Responsive ---------- */
 @media (max-width: 1100px) {
   .analysis-grid, .ocr-grid { grid-template-columns: 1fr; }

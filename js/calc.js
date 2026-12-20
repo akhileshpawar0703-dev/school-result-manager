@@ -10,8 +10,19 @@ function gradeFor(percent, grades) {
 }
 const round2 = (x) => Math.round(x * 100) / 100;
 
+/** इ. 5 वी व 8 वी: द्वितीय सत्रातील संकलित मूल्यमापन २ = वार्षिक परीक्षा; each subject needs at least 35 % (GR 7 Dec 2023) */
+function annualExamTerm(cls) {
+  const lv = typeof classLevel === "function" ? classLevel(cls.name) : null;
+  return (lv === 5 || lv === 8) && cls.terms.length >= 2 ? cls.terms[cls.terms.length - 1] : null;
+}
+function annualNeed(max, pct) {
+  return Math.ceil((max * pct) / 100 - 1e-9);
+}
+
 function computeResults(cls, settings) {
   const subPass = (sub) => (sub.passPercent ?? settings.subjectPassPercent ?? 33);
+  const annTerm = annualExamTerm(cls);
+  const annPct = settings.annualPassPercent ?? 35;
   const rows = cls.students.map((st) => {
     const m = cls.marks[st.id] || {};
     const terms = {};
@@ -54,10 +65,39 @@ function computeResults(cls, settings) {
       }
     }
     const status = !done.length ? "incomplete" : failedSubjects.length === 0 && percent >= (+settings.overallPassPercent || 0) ? "pass" : "fail";
+    let annual = null;
+    if (annTerm) {
+      annual = { done: true, failed: [], subjects: {} };
+      let any = false;
+      for (const sub of cls.subjects) {
+        if (sub.kind === "co") continue; // कला, कार्यानुभव, शारीरिक शिक्षण: no annual exam
+        const parts = sub.components.filter((c) => SUMMATIVE_IDS.includes(c.id));
+        if (!parts.length) continue;
+        let got = 0, mx = 0, complete = true;
+        for (const c of parts) {
+          const v = m[colKey(annTerm.id, sub.id, c.id)];
+          mx += c.max;
+          if (typeof v === "number") got += v;
+          else if (v !== "AB") complete = false;
+        }
+        if (!complete) { annual.done = false; continue; }
+        any = true;
+        const need = annualNeed(mx, annPct);
+        annual.subjects[sub.id] = { got, max: mx, need, pass: got >= need };
+        if (got < need) annual.failed.push(sub.id);
+      }
+      annual.done = annual.done && any;
+    }
+    // इ. 5 वी / 8 वी: failing the annual exam in a subject means अनुत्तीर्ण until the re-exam
+    let finalStatus = status;
+    if (annual?.done && annual.failed.length) {
+      finalStatus = "fail";
+      for (const id of annual.failed) if (!failedSubjects.includes(id)) failedSubjects.push(id);
+    }
     return {
-      student: st, terms, total, maxTotal: max, percent,
+      student: st, terms, total, maxTotal: max, percent, annual,
       grade: done.length ? gradeFor(percent, settings.grades) : "",
-      status, failedSubjects, entered, termsDone: done.length, finalComplete: done.length === cls.terms.length, rank: null,
+      status: finalStatus, failedSubjects, entered, termsDone: done.length, finalComplete: done.length === cls.terms.length, rank: null,
     };
   });
 

@@ -40,6 +40,7 @@ function defaultState() {
       marathiDigits: false,
       overallPassPercent: 33,
       subjectPassPercent: 33,
+      annualPassPercent: 35, // इ. 5 वी व 8 वी वार्षिक परीक्षा (GR 7 Dec 2023)
       showRank: true,
       paper: "A4",
       fontScale: 1,
@@ -62,9 +63,13 @@ function defaultAcademicYear() {
 
 /* ---------- presets (Maharashtra pattern – everything stays editable) ---------- */
 const COMP_NAMES = {
-  en: { ak: "Formative", sa: "Summative", m: "Marks" },
-  mr: { ak: "आकारिक", sa: "संकलित", m: "गुण" },
+  en: { ak: "Formative", sa: "Summative", so: "Summative oral/practical", sw: "Summative written", m: "Marks" },
+  mr: { ak: "आकारिक", sa: "संकलित", so: "संकलित तोंडी/प्रात्यक्षिक", sw: "संकलित लेखी", m: "गुण" },
 };
+/** parts that count as संकलित (summative): one part, or oral/practical + written */
+const SUMMATIVE_IDS = ["sa", "so", "sw"];
+/** marks for संकलित तोंडी/प्रात्यक्षिक in the 20 Aug 2010 GR (the rest of संकलित is लेखी) */
+const SA_ORAL = 10;
 const TERM_NAMES = { en: ["First Term", "Second Term"], mr: ["प्रथम सत्र", "द्वितीय सत्र"] };
 
 /** subjects graded only by formative assessment (कला, कार्यानुभव, शारीरिक शिक्षण …) */
@@ -73,19 +78,29 @@ function isCoSubjectName(n) {
 }
 
 /** आकारिक / संकलित maximum marks by standard */
+/** आकारिक : संकलित marks per सत्र, GR PRI/2010/(136/10)/PS-5 dated 20 Aug 2010 (इ. 1–8) */
 function patternFor(level) {
   if (level === null || level === undefined) return [50, 50];
   if (level <= 2) return [70, 30];
   if (level <= 4) return [60, 40];
-  if (level <= 8) return [50, 50];
+  if (level <= 6) return [50, 50];
+  if (level <= 8) return [40, 60];
   return [20, 80];
 }
 const PATTERN_PRESETS = [
   { id: "1-2", ak: 70, sa: 30 },
   { id: "3-4", ak: 60, sa: 40 },
-  { id: "5-8", ak: 50, sa: 50 },
+  { id: "5-6", ak: 50, sa: 50 },
+  { id: "7-8", ak: 40, sa: 60 },
   { id: "9-10", ak: 20, sa: 80 },
 ];
+/** main-subject parts for a pattern; split = संकलित as तोंडी/प्रात्यक्षिक + लेखी */
+function patternComponents(ak, sa, lang = "mr", split = false) {
+  const cn = COMP_NAMES[lang] || COMP_NAMES.en;
+  if (!split) return [{ id: "ak", name: cn.ak, max: ak }, { id: "sa", name: cn.sa, max: sa }];
+  const oral = Math.min(SA_ORAL, sa);
+  return [{ id: "ak", name: cn.ak, max: ak }, { id: "so", name: cn.so, max: oral }, { id: "sw", name: cn.sw, max: sa - oral }];
+}
 
 function defaultSubjectNames(level, lang) {
   const mr = lang === "mr";
@@ -106,7 +121,7 @@ function makeSubject(name, level, lang = "mr", pattern) {
     kind: co ? "co" : "main",
     inTotal: true,
     passPercent: null, // null = use the school setting
-    components: co ? [{ id: "ak", name: cn.ak, max: 100 }] : [{ id: "ak", name: cn.ak, max: ak }, { id: "sa", name: cn.sa, max: sa }],
+    components: co ? [{ id: "ak", name: cn.ak, max: 100 }] : patternComponents(ak, sa, lang),
   };
 }
 
