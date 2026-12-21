@@ -42,6 +42,19 @@ No server and no login: data stays on the device.
   updated (no duplicates, nothing deleted); Undo after loading
 - Search, sort, add one or many students, tick several to delete / print, printable class list
 
+**School formats (as used in Maharashtra schools)**
+- **आकारिक संकलित निकाल पत्रक** – अ.क्र. | विद्यार्थ्यांचे नाव | रजि.नंबर | सत्र | every subject: आकारिक, संकलित, एकूण,
+  श्रेणी | एकूण | टक्केवारी | श्रेणी, with a row of maximum marks, two rows (सत्र) per student, श्रेणी count per सत्र
+  (मुले / मुली / एकूण) and signatures. Print / PDF, and Excel.
+- **सर्वंकष मूल्यमापन तक्ता** (per subject and सत्र) – the 8 आकारिक tools (दैनंदिन निरीक्षण, तोंडी काम, प्रात्य./प्रयोग,
+  उपक्रम/कृती, प्रकल्प, चाचणी, स्वाध्याय/वर्गकार्य, इतर) + एकूण (अ), संकलित लेखी / तोंडी + एकूण (ब), एकूण (अ+ब), श्रेणी,
+  maximum-marks row and the श्रेणी count. Fill it in the app like Excel (Marks entry → "सर्वंकष तक्ता"), print it, or export it.
+- The Excel result file works like a school workbook: first sheet निकाल पत्रक, then one सर्वंकष sheet per subject and
+  सत्र; आकारिक / संकलित in the निकाल पत्रक are formulas pointing at those sheets, totals / टक्केवारी / श्रेणी are formulas too.
+- Usual tool marks per subject are pre-filled (languages तोंडी 10, उपक्रम 5, चाचणी 20, स्वाध्याय 5; गणित with प्रकल्प;
+  विज्ञान with प्रयोग and संकलित प्रात्यक्षिक; कला / शा.शि. 30-50-20; माहिती तंत्रज्ञान 20-50-30; स्काउट-गाईड 30-40-30) and
+  can be changed per subject (⚙). Grades in Marathi letters (अ१ … इ२). Settings can switch new classes to "only totals".
+
 **Result pattern (Maharashtra CCE, fully customizable)**
 - Two **सत्र** per year (प्रथम सत्र, द्वितीय सत्र) – rename them or add more
 - Every subject is made of **parts**: आकारिक मूल्यमापन + संकलित मूल्यमापन → एकूण → श्रेणी
@@ -208,6 +221,7 @@ js/share.js         sharing class files / marks / patterns between teachers
 js/me.js            "My classes & subjects" screen and the one-line role question
 js/auth.js          welcome, sign-up, PIN sign-in, forgot PIN, accounts per teacher
 js/gdrive.js        Google sign-in and saving to / reading from the teacher's Google Drive
+js/xlformat.js      Excel files in the school formats (ExcelJS: borders, colours, rotated headings, formulas)
 js/config.js        Google client ID (empty = no Google login)
 js/schoolimport.js  student list upload (UDISE+ whole school or one class; Excel / CSV / PDF)
 js/register.js      school register (UDISE+ details), student details page, Marathi name editing

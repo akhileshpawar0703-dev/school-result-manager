@@ -614,6 +614,37 @@ body:not(.auth-mode) #authRoot { display: none; }
 .res-cell .ann.ok { color: var(--green); }
 .res-cell .ann.re { color: var(--red); }
 
+
+/* ---------- school formats: निकाल पत्रक & सर्वंकष मूल्यमापन तक्ता ---------- */
+.band-0 { --band: #fce4cc; } .band-1 { --band: #ddebf7; } .band-2 { --band: #e2efda; }
+.band-3 { --band: #ede2f6; } .band-4 { --band: #fff2cc; } .band-5 { --band: #ddf2ef; }
+.rtable th[class*="band-"], .evaltable th[class*="band-"] { background: var(--band); color: #1f2937; }
+.rtable th.rot, .evaltable th.rot { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; padding: 6px 2px; font-size: .78rem; vertical-align: middle; }
+.rtable th.max, .evaltable th.max { font-size: .75rem; padding: 2px 3px; font-weight: 700; }
+.rtable th.all-h, .evaltable th.all-h { background: #f1f5f9; }
+.rtable th.gr-h.all-h, .evaltable th.gr-h:not([class*="band-"]) { background: #f8cbad; }
+.rtable td.gr, .evaltable td.gr { background: #fdf0e7; }
+.rtable td.reg { font-size: .76rem; color: var(--muted); }
+.evaltable td.na { background: #f8fafc; }
+.evaltable td.tot { font-weight: 700; background: #f8fafc; }
+.evaltable .mark-td { padding: 0; }
+.evaltable .mark-input { width: 46px; }
+.eval-head { text-align: center; padding: 10px 12px 6px; border-bottom: 1px solid var(--line); line-height: 1.5; }
+.eval-head b { font-size: 1.05rem; }
+.tools-sum { background: none; border: 1px dashed #93c5fd; border-radius: 8px; padding: 4px 8px; font: inherit; font-size: .78rem; cursor: pointer; color: var(--ink-2); text-align: left; }
+.tools-sum:hover { background: var(--primary-50); }
+.parts-box.tools-box { display: block; max-width: 760px; text-align: left; }
+.tools-box input[type=checkbox] { width: auto; flex: none; }
+.tools-box > b, .tools-box > small { display: inline-block; margin-bottom: 4px; }
+.tools-box > .small, .tools-box > label { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+.tools-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 8px 0; width: 100%; }
+.tool-in { display: flex; align-items: center; justify-content: space-between; gap: 6px; border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; background: #fff; font-size: .85rem; min-width: 0; }
+.tool-in span { min-width: 0; overflow-wrap: anywhere; }
+.tool-in input[type=number] { width: 56px; flex: none; }
+.tool-in input:not([type=number]) { flex: 1; min-width: 0; width: auto; }
+@media (max-width: 820px) { .tools-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .parts-box.tools-box { max-width: 330px; } }
+.way-card.way-main { border-color: var(--primary-600); background: var(--primary-50); }
+
 /* ---------- Responsive ---------- */
 @media (max-width: 1100px) {
   .analysis-grid, .ocr-grid { grid-template-columns: 1fr; }
@@ -723,4 +754,23 @@ body:not(.auth-mode) #authRoot { display: none; }
   .p-max { font-size: 7.5pt; color: #444; }
   .p-na { color: #999; }
   .p-cardtable { font-size: 9.5pt !important; }
+  /* school formats */
+  .p-fmt { font-family: "Nirmala UI", "Mangal", "Noto Sans Devanagari", sans-serif; }
+  .f-title { text-align: center; font-size: 18pt; font-weight: 700; }
+  .f-title2 { text-align: center; font-size: 13pt; font-weight: 700; }
+  .f-school { text-align: center; font-size: 14pt; font-weight: 700; }
+  .f-line { text-align: center; font-size: 11pt; font-weight: 700; margin: 2px 0 6px; }
+  .f-row { display: flex; justify-content: space-between; font-size: 12pt; font-weight: 700; margin: 2px 0 6px; }
+  .p-format th.rot { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; padding: 4px 1px; }
+  .p-format th[class*="band-"] { background: var(--band) !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .p-format th.gr-h:not([class*="band-"]), .p-format td.gr { background: #f8cbad !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .p-format th.max { font-weight: 700; }
+  .p-format td.tot { font-weight: 700; }
+  .p-format td.na { background: #fafafa !important; }
+  .p-evaltable { font-size: 10pt; }
+  .p-evaltable td.name-cell { min-width: 45mm; }
+  .p-gcs { display: flex; gap: 18mm; margin-top: 8px; align-items: flex-start; }
+  .p-gc { width: auto !important; font-size: 9pt !important; }
+  .p-gc th, .p-gc td { padding: 2px 8px !important; }
+  .p-gc caption { font-weight: 700; font-size: 9.5pt; padding-bottom: 2px; }
 }

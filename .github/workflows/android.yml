@@ -38,6 +38,7 @@ jobs:
         run: |
           mkdir -p vendor
           curl -fsSL https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js -o vendor/xlsx.full.min.js
+          curl -fsSL https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js -o vendor/exceljs.min.js
 
       - name: Copy web app into the Android project
         run: |

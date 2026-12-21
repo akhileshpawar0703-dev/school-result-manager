@@ -42,6 +42,8 @@ function defaultState() {
       subjectPassPercent: 33,
       annualPassPercent: 35, // इ. 5 वी व 8 वी वार्षिक परीक्षा (GR 7 Dec 2023)
       showRank: true,
+      marathiGrades: true, // अ१, अ२ … in Marathi
+      evalMode: null, // null = सर्वंकष (साधनांनुसार) for इ. 1–8; "aksa" = only आकारिक + संकलित totals
       paper: "A4",
       fontScale: 1,
       wizardDone: false,
@@ -72,9 +74,90 @@ const SUMMATIVE_IDS = ["sa", "so", "sw"];
 const SA_ORAL = 10;
 const TERM_NAMES = { en: ["First Term", "Second Term"], mr: ["प्रथम सत्र", "द्वितीय सत्र"] };
 
-/** subjects graded only by formative assessment (कला, कार्यानुभव, शारीरिक शिक्षण …) */
+/** subjects graded only by formative assessment (कला, कार्यानुभव, शारीरिक शिक्षण, माहिती तंत्रज्ञान, स्काउट-गाईड …) */
 function isCoSubjectName(n) {
-  return /कला|कार्यानुभव|शारीरिक|शा\.?\s*शि|आरोग्य|स्काउट|art\b|^art|work\s*exp|physical|health|drawing/i.test(String(n || ""));
+  return /कला|कार्यानुभव|शारीरिक|शा\.?\s*शि|आरोग्य|स्काउट|गाईड|माहिती\s*तंत्र|मा\.\s*त\.?|art\b|^art|work\s*exp|physical|health|drawing|scout|guide|information\s*tech|\bict\b/i.test(String(n || ""));
+}
+
+/* ---------- सर्वंकष मूल्यमापन: आकारिक साधने (tools) + संकलित लेखी / तोंडी ---------- */
+const AK_TOOLS = [
+  { id: "a_dn", mr: "दैनंदिन निरीक्षण", en: "Daily observation" },
+  { id: "a_to", mr: "तोंडी काम", en: "Oral work" },
+  { id: "a_pr", mr: "प्रात्य./प्रयोग", en: "Practical / experiment" },
+  { id: "a_up", mr: "उपक्रम/कृती", en: "Activity" },
+  { id: "a_pk", mr: "प्रकल्प", en: "Project" },
+  { id: "a_ch", mr: "चाचणी", en: "Test" },
+  { id: "a_sv", mr: "स्वाध्याय/वर्गकार्य", en: "Homework / class work" },
+  { id: "a_it", mr: "इतर", en: "Other" },
+];
+/** usual tool marks (out of 40 for main subjects, 100 for कला …), as in school सर्वंकष मूल्यमापन sheets; scaled to the class's आकारिक marks */
+const TOOL_TEMPLATES = {
+  lang: { a_to: 10, a_up: 5, a_ch: 20, a_sv: 5 },
+  math: { a_to: 10, a_up: 5, a_pk: 5, a_ch: 20 },
+  sci: { a_to: 5, a_pr: 5, a_ch: 20, a_sv: 10 },
+  social: { a_to: 5, a_up: 5, a_ch: 20, a_sv: 10 },
+  art: { a_to: 30, a_pr: 50, a_sv: 20 },
+  work: { a_to: 20, a_pr: 50, a_up: 30 },
+  scout: { a_to: 30, a_pr: 40, a_up: 30 },
+};
+function subjectFamily(name) {
+  const n = String(name || "").toLowerCase();
+  if (/स्काउट|गाईड|scout|guide|एन\.?\s*सी\.?\s*सी|\bncc\b/.test(n)) return "scout";
+  if (/कार्यानुभव|माहिती|तंत्रज्ञान|मा\.\s*त|work|\bict\b|computer|information/.test(n)) return "work";
+  if (/कला|शारीरिक|शा\.?\s*शि|आरोग्य|खेळ|\bart\b|drawing|physical|health|sport/.test(n)) return "art";
+  if (/गणित|math/.test(n)) return "math";
+  if (/विज्ञान|science/.test(n)) return "sci";
+  if (/इतिहास|भूगोल|सामाजिक|परिसर|नागरिक|history|geograph|social|civics|\bevs\b|environment/.test(n)) return "social";
+  return "lang";
+}
+function toolLabel(id, lang = "mr") {
+  const tl = AK_TOOLS.find((x) => x.id === id);
+  return tl ? tl[lang] || tl.en : id;
+}
+/** आकारिक tools of a subject, marks scaled to akMax (whole numbers adding up to akMax) */
+function toolComponents(name, akMax, lang = "mr") {
+  const tpl = TOOL_TEMPLATES[subjectFamily(name)];
+  const ids = AK_TOOLS.map((x) => x.id).filter((id) => tpl[id]);
+  const base = ids.reduce((a, id) => a + tpl[id], 0);
+  const step = akMax >= 40 && akMax % 5 === 0 ? 5 : 1;
+  const vals = ids.map((id) => Math.max(step, Math.round((tpl[id] * akMax) / base / step) * step));
+  const big = vals.indexOf(Math.max(...vals));
+  vals[big] = Math.max(0, vals[big] + akMax - vals.reduce((a, b) => a + b, 0));
+  return ids.map((id, i) => ({ id, name: toolLabel(id, lang), max: vals[i] }));
+}
+/** संकलित: लेखी + तोंडी (प्रात्यक्षिक for विज्ञान), तोंडी/प्रात्यक्षिक = 10 as in the GR */
+function summativeComponents(name, saMax, lang = "mr") {
+  const oral = Math.min(SA_ORAL, saMax);
+  const prac = subjectFamily(name) === "sci";
+  const mr = lang === "mr";
+  return [
+    { id: "sw", name: mr ? "संकलित लेखी" : "Summative written", max: saMax - oral },
+    { id: "so", name: mr ? (prac ? "संकलित प्रात्यक्षिक" : "संकलित तोंडी") : prac ? "Summative practical" : "Summative oral", max: oral },
+  ].filter((c) => c.max > 0);
+}
+/** "ak" for आकारिक parts, "sa" for संकलित parts, null for a part the teacher made up */
+function partGroup(c) {
+  if (c.group) return c.group;
+  if (c.id === "ak" || String(c.id).startsWith("a_")) return "ak";
+  if (SUMMATIVE_IDS.includes(c.id)) return "sa";
+  return null;
+}
+/** columns of a subject in the result: आकारिक / संकलित totals when every part belongs to one, else one per part */
+function partGroups(sub, lang) {
+  const cn = COMP_NAMES[lang || (typeof currentLang === "function" ? currentLang() : "mr")] || COMP_NAMES.en;
+  if (sub.components.length && sub.components.every((c) => partGroup(c))) {
+    return ["ak", "sa"].map((g) => {
+      const comps = sub.components.filter((c) => partGroup(c) === g);
+      return comps.length ? { id: g, name: cn[g], max: comps.reduce((a, c) => a + (+c.max || 0), 0), comps } : null;
+    }).filter(Boolean);
+  }
+  return sub.components.map((c) => ({ id: c.id, name: c.name, max: c.max, comps: [c] }));
+}
+const hasTools = (sub) => sub.components.some((c) => String(c.id).startsWith("a_"));
+/** short column heading of a part: तोंडी काम, चाचणी, लेखी, तोंडी … */
+function partShort(c, lang) {
+  if (String(c.id).startsWith("a_")) return c.name || toolLabel(c.id, lang);
+  return String(c.name || "").replace(/^(संकलित|Summative)\s+/i, "") || c.name;
 }
 
 /** आकारिक / संकलित maximum marks by standard */
@@ -99,7 +182,7 @@ function patternComponents(ak, sa, lang = "mr", split = false) {
   const cn = COMP_NAMES[lang] || COMP_NAMES.en;
   if (!split) return [{ id: "ak", name: cn.ak, max: ak }, { id: "sa", name: cn.sa, max: sa }];
   const oral = Math.min(SA_ORAL, sa);
-  return [{ id: "ak", name: cn.ak, max: ak }, { id: "so", name: cn.so, max: oral }, { id: "sw", name: cn.sw, max: sa - oral }];
+  return [{ id: "ak", name: cn.ak, max: ak }, { id: "sw", name: cn.sw, max: sa - oral }, { id: "so", name: cn.so, max: oral }];
 }
 
 function defaultSubjectNames(level, lang) {
@@ -111,9 +194,23 @@ function defaultSubjectNames(level, lang) {
   return [...(mr ? ["मराठी", "हिंदी", "इंग्रजी", "गणित", "विज्ञान", "इतिहास व नागरिकशास्त्र", "भूगोल"] : ["Marathi", "Hindi", "English", "Mathematics", "Science", "History & Civics", "Geography"]), ...co];
 }
 
-function makeSubject(name, level, lang = "mr", pattern) {
-  const [ak, sa] = pattern || patternFor(level);
+/** how a new subject is entered: "tools" = सर्वंकष मूल्यमापन (आकारिक साधने + संकलित लेखी/तोंडी), "aksa" = only the two totals */
+function defaultEvalMode(level) {
+  const pref = typeof App !== "undefined" && App.state?.settings?.evalMode;
+  if (pref) return pref;
+  return level === null || level === undefined || level <= 8 ? "tools" : "aksa";
+}
+/** parts of a subject for a mode: tools | aksa | split | ak */
+function subjectComponents(name, mode, ak, sa, lang = "mr") {
   const cn = COMP_NAMES[lang] || COMP_NAMES.en;
+  const co = isCoSubjectName(name);
+  if (co || mode === "ak") return mode === "tools" ? toolComponents(name, co ? 100 : ak + sa, lang) : [{ id: "ak", name: cn.ak, max: co ? 100 : ak + sa }];
+  if (mode === "tools") return [...toolComponents(name, ak, lang), ...summativeComponents(name, sa, lang)];
+  return patternComponents(ak, sa, lang, mode === "split");
+}
+
+function makeSubject(name, level, lang = "mr", pattern, mode) {
+  const [ak, sa] = pattern || patternFor(level);
   const co = isCoSubjectName(name);
   return {
     id: uid(),
@@ -121,7 +218,7 @@ function makeSubject(name, level, lang = "mr", pattern) {
     kind: co ? "co" : "main",
     inTotal: true,
     passPercent: null, // null = use the school setting
-    components: co ? [{ id: "ak", name: cn.ak, max: 100 }] : patternComponents(ak, sa, lang),
+    components: subjectComponents(name, mode || defaultEvalMode(level), ak, sa, lang),
   };
 }
 
@@ -154,6 +251,7 @@ function normalizeClass(c, lang = "mr") {
         inTotal: sub.inTotal !== false,
         passPercent: sub.passPercent ?? (sub.pass && sub.max ? Math.round((sub.pass / sub.max) * 100) : null),
         components: comps,
+        ...(sub.teacher ? { teacher: String(sub.teacher) } : {}),
       };
     }),
     students: (c.students || []).map((st) => ({ id: st.id || uid(), ...st })),

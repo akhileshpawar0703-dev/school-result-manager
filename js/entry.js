@@ -47,6 +47,7 @@ function viewMarks(root, cls) {
     root.querySelector("#editCls")?.addEventListener("click", () => openClassModal(cls));
     return;
   }
+  if (e.mode === "table" && App.ui.tableSubject && mySubjectsOf(cls).some((x) => x.id === App.ui.tableSubject)) return viewEvalEntry(root, cls);
   if (e.mode === "table") return viewMarksTable(root, cls);
   if (e.mode === "roll" && Entry.subject(cls)) return viewRollEntry(root, cls);
   if (e.mode === "upload" && Entry.subject(cls)) return viewUpload(root, cls);
@@ -97,12 +98,13 @@ function viewEntryHub(root, cls) {
             const n = Entry.subjectProgress(cls, x, termId);
             return `<button class="subj-card ${x.id === e.subjectId ? "active" : ""}" data-subj="${x.id}">
               <b>${esc(x.name)}</b>
-              <small>${x.components.map((c) => `${esc(c.name)} ${fmt(c.max)}`).join(" + ")}</small>
+              <small>${partGroups(x).map((c) => `${esc(c.name)} ${fmt(c.max)}`).join(" + ")}</small>
               <span class="mini-prog"><i style="width:${total ? (n / total) * 100 : 0}%"></i></span>
               <small>${fmt(n)} / ${fmt(total)} ${esc(t("entry.done"))}</small>
             </button>`;
           }).join("")}
         </div>
+        ${isClassTeacher(cls) && App.state.settings.evalMode !== "aksa" && !cls.subjects.some(hasTools) ? `<p class="note small mt">💡 ${esc(t("fmt.switchHint"))} <button class="btn btn-ghost btn-sm" id="toTools">⚙️ ${esc(t("editClass"))}</button></p>` : ""}
         ${sub && sub.components.length > 1 ? `
         <h3 class="mt">${esc(t("entry.choosePart"))} – <span class="accent">${esc(sub.name)}</span></h3>
         <div class="seg seg-lg">${sub.components.map((c) => {
@@ -118,6 +120,7 @@ function viewEntryHub(root, cls) {
         <h3>${esc(t("entry.chooseWay"))}${col ? ` – <span class="accent">${esc(col.name)}</span> <small class="muted">/ ${fmt(col.max)}</small>` : ""}</h3>
         ${col ? "" : `<p class="muted">👆 ${esc(t("entry.pickFirst"))}</p>`}
         <div class="way-grid">
+          ${sub && sub.components.length > 1 ? `<button class="way-card way-main" data-way="sheet"><span>📋</span><div><b>${esc(t("fmt.waySheet"))}</b><small>${esc(t("fmt.waySheetHelp", { s: sub.name, n: fmt(sub.components.length) }))}</small></div></button>` : ""}
           <button class="way-card" data-way="roll" ${col ? "" : "disabled"}><span>⌨️</span><div><b>${esc(t("entry.wayRoll"))}</b><small>${esc(t("entry.wayRollHelp"))}</small></div></button>
           <button class="way-card" data-way="upload" ${col ? "" : "disabled"}><span>📄</span><div><b>${esc(t("entry.wayUpload"))}</b><small>${esc(t("entry.wayUploadHelp"))}</small></div></button>
           <button class="way-card" data-way="scan" ${col ? "" : "disabled"}><span>📷</span><div><b>${esc(t("entry.wayScan"))}</b><small>${esc(t("entry.wayScanHelp"))}</small></div></button>
@@ -127,6 +130,7 @@ function viewEntryHub(root, cls) {
     </section>`;
 
   root.querySelector("#hubHelp").addEventListener("click", openHelp);
+  root.querySelector("#toTools")?.addEventListener("click", () => openClassModal(cls));
   bindRoleAsk(root, cls);
   root.querySelector("#hubMe").addEventListener("click", () => (App.ui.me = null));
   root.querySelectorAll("[data-cls]").forEach((b) => b.addEventListener("click", () => {
@@ -161,6 +165,7 @@ function viewEntryHub(root, cls) {
   }));
   root.querySelectorAll("[data-way]").forEach((b) => b.addEventListener("click", () => {
     const way = b.dataset.way;
+    if (way === "sheet") return openEvalEntry(cls, sub.id, termId);
     if (way === "scan") {
       App.ui.ocrTerm = e.termId;
       App.ui.ocrCols = [col.id];
@@ -168,7 +173,7 @@ function viewEntryHub(root, cls) {
       return;
     }
     e.mode = way;
-    if (way === "table") App.ui.tableTerm = termId;
+    if (way === "table") { App.ui.tableTerm = termId; App.ui.tableSubject = null; }
     if (way === "roll") startRollEntry(cls);
     App.render();
     window.scrollTo(0, 0);

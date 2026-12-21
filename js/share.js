@@ -289,6 +289,8 @@ const Share = {
             const snapSubs = JSON.stringify(cls.subjects);
             for (const sub of missingSubs) cls.subjects.push(JSON.parse(JSON.stringify(sub)));
             for (const [sid, key, v] of plan) { cls.marks[sid] = cls.marks[sid] || {}; cls.marks[sid][key] = v; }
+            // remember who teaches these subjects (shown on the सर्वंकष मूल्यमापन तक्ता)
+            if (p.from) for (const id of new Set(plan.map(([, key]) => key.split(":")[1]))) { const x = cls.subjects.find((y) => y.id === id); if (x) x.teacher = p.from; }
             s.activeClassId = cls.id;
             App.save();
             location.hash = "#results";

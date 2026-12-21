@@ -31,26 +31,45 @@ const Print = {
       </div>`;
   },
 
-  /** whole class: two rows (सत्र) per student, each subject = parts + एकूण + श्रेणी */
+  /** आकारिक संकलित निकाल पत्रक: title, school, class teacher | इयत्ता, the table, श्रेणी counts per सत्र (मुले / मुली), signatures */
   resultSheet(cls) {
     const s = App.state.settings;
     const rows = computeResults(cls, s).sort((a, b) => sortByRoll(a.student, b.student));
-    const stats = computeStats(cls, rows, s);
     const spec = buildResultSpec(cls, rows);
-    const cols = spec.head[1].length + 8;
+    const tt = resultTitles(cls);
+    const cols = spec.head[2].length + 6;
     const html = `
-      <div class="p-page p-wide ${cols > 40 ? "p-xs" : cols > 26 ? "p-sm" : ""}">
-        ${Print.header(cls, t("resultSheet"))}
-        ${specToHtml(spec, "p-table p-result")}
-        <div class="p-summary">
-          <span>${esc(t("totalStudents"))}: <b>${fmt(stats.total)}</b></span>
-          <span>${esc(t("passed"))}: <b>${fmt(stats.passed)}</b></span>
-          <span>${esc(t("failed"))}: <b>${fmt(stats.failed)}</b></span>
-          <span>${esc(t("passPercent"))}: <b>${fmt(stats.passPercent, { digits: 2 })}%</b></span>
-        </div>
+      <div class="p-page p-wide p-fmt ${cols > 40 ? "p-xs" : cols > 26 ? "p-sm" : ""}">
+        <div class="f-title">${esc(tt.title)}</div>
+        <div class="f-school">${esc(tt.school)}</div>
+        <div class="f-row"><span>${esc(tt.teacher)}</span><span>${esc(tt.std)}</span></div>
+        ${specToHtml(spec, "p-table p-result p-format")}
+        <div class="p-gcs">${cls.terms.map((tm) => gradeCountHtml(cls, rows, tm.id, null, tm.name)).join("")}</div>
         ${Print.signatures([t("classTeacher"), t("headmaster")])}
       </div>`;
     Print.run(html, true, s.paper);
+  },
+
+  /** सर्वंकष मूल्यमापन तक्ता: one page per subject and सत्र */
+  evalSheets(cls, subjectIds, termIds) {
+    const s = App.state.settings;
+    const rows = computeResults(cls, s).sort((a, b) => sortByRoll(a.student, b.student));
+    const pages = [];
+    for (const sub of cls.subjects.filter((x) => subjectIds.includes(x.id))) {
+      for (const term of cls.terms.filter((x) => termIds.includes(x.id))) {
+        const tt = evalTitles(cls, sub, term);
+        pages.push(`
+          <div class="p-page p-fmt p-eval">
+            <div class="f-school">${esc(tt.school)}</div>
+            <div class="f-title2">${esc(tt.title)}</div>
+            <div class="f-line">${esc(tt.line)}</div>
+            ${specToHtml(buildEvalSpec(cls, sub, term, rows), "p-table p-result p-format p-evaltable")}
+            <div class="p-gcs">${gradeCountHtml(cls, rows, term.id, sub.id)}</div>
+            ${Print.signatures([t("ml.subjectTeacher"), t("headmaster")])}
+          </div>`);
+      }
+    }
+    Print.run(pages.join(""), false, "A4");
   },
 
   /** chosen subjects / सत्र / columns, one row per student */
@@ -79,23 +98,23 @@ const Print = {
     const st = r.student;
     const s = App.state.settings;
     const remark = cls.remarks?.[st.id] || "";
-    const maxParts = Math.max(...cls.subjects.map((x) => x.components.length));
-    const partHeads = (sub) => sub.components;
+    const maxParts = Math.max(...cls.subjects.map((x) => partGroups(x).length));
+    const partHeads = (sub) => partGroups(sub);
     // columns per term: up to maxParts parts + एकूण + श्रेणी
     const head1 = `<tr><th rowspan="2" class="left">${esc(t("subject"))}</th>${cls.terms.map((tm) => `<th colspan="${maxParts + 2}">${esc(tm.name)}</th>`).join("")}</tr>`;
     const names = [];
     for (let k = 0; k < maxParts; k++) {
-      const nm = [...new Set(cls.subjects.map((x) => x.components[k]?.name).filter(Boolean))].join(" / ");
+      const nm = [...new Set(cls.subjects.map((x) => partGroups(x)[k]?.name).filter(Boolean))].join(" / ");
       names.push(nm);
     }
     const head2 = `<tr>${cls.terms.map(() => names.map((n) => `<th>${esc(n)}</th>`).join("") + `<th>${esc(t("total"))}</th><th>${esc(t("grade"))}</th>`).join("")}</tr>`;
-    const body = cls.subjects.map((sub) => `<tr><td class="left"><b>${esc(sub.name)}</b><div class="p-max">${sub.components.map((c) => fmt(c.max)).join(" + ")} = ${fmt(subjectMax(sub))}</div></td>
+    const body = cls.subjects.map((sub) => `<tr><td class="left"><b>${esc(sub.name)}</b><div class="p-max">${partGroups(sub).map((c) => fmt(c.max)).join(" + ")} = ${fmt(subjectMax(sub))}</div></td>
       ${cls.terms.map((tm) => {
         const sr = r.terms[tm.id].subjects[sub.id];
         const parts = [];
         for (let k = 0; k < maxParts; k++) {
           const c = partHeads(sub)[k];
-          parts.push(c ? `<td>${sr.comps[c.id] === undefined ? "" : fmt(sr.comps[c.id])}</td>` : `<td class="p-na">–</td>`);
+          parts.push(c ? `<td>${sr.groups[c.id] === undefined ? "" : fmt(sr.groups[c.id])}</td>` : `<td class="p-na">–</td>`);
         }
         return parts.join("") + `<td><b>${sr.entered ? fmt(sr.total) : ""}</b></td><td><b>${esc(sr.grade)}</b></td>`;
       }).join("")}</tr>`).join("");
@@ -147,7 +166,7 @@ const Print = {
     const s = App.state.settings;
     let rows = computeResults(cls, s).sort((a, b) => sortByRoll(a.student, b.student));
     if (studentIds) rows = rows.filter((r) => studentIds.includes(r.student.id));
-    const wide = cls.terms.length * (Math.max(...cls.subjects.map((x) => x.components.length)) + 2) > 10;
+    const wide = cls.terms.length * (Math.max(...cls.subjects.map((x) => partGroups(x).length)) + 2) > 10;
     Print.run(rows.map((r) => Print.reportCard(cls, r)).join(""), wide, "A4");
   },
 };

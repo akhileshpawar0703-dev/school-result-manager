@@ -3,10 +3,17 @@
  * per term: total, percent, grade; overall (completed terms together): percent, grade, result, rank
  */
 
+/** grades in Marathi letters, as on school result sheets (अ१, अ२, ब१ …) */
+const MR_GRADES = { "A-1": "अ१", "A-2": "अ२", "B-1": "ब१", "B-2": "ब२", "C-1": "क१", "C-2": "क२", D: "ड", "E-1": "इ१", "E-2": "इ२" };
+function gradeLabel(label) {
+  const s = typeof App !== "undefined" ? App.state?.settings : null;
+  const mr = typeof currentLang === "function" && currentLang() === "mr" && s?.marathiGrades !== false;
+  return mr ? MR_GRADES[label] || label : label;
+}
 function gradeFor(percent, grades) {
   const sorted = [...grades].sort((a, b) => b.min - a.min);
-  for (const g of sorted) if (percent >= g.min) return g.label;
-  return sorted[sorted.length - 1]?.label || "";
+  for (const g of sorted) if (percent >= g.min) return gradeLabel(g.label);
+  return gradeLabel(sorted[sorted.length - 1]?.label || "");
 }
 const round2 = (x) => Math.round(x * 100) / 100;
 
@@ -38,6 +45,16 @@ function computeResults(cls, settings) {
           else if (typeof v === "number") { sr.entered++; sr.total += v; }
         }
         sr.complete = sr.entered === sub.components.length;
+        // आकारिक / संकलित totals (sum of their tools / parts); "AB" when every entered part is AB
+        sr.groups = {};
+        for (const g of partGroups(sub)) {
+          let sum = 0, n = 0, ab = 0;
+          for (const c of g.comps) {
+            const v = sr.comps[c.id];
+            if (v === "AB") { n++; ab++; } else if (typeof v === "number") { n++; sum += v; }
+          }
+          sr.groups[g.id] = n === 0 ? undefined : ab === n ? "AB" : round2(sum);
+        }
         sr.percent = sr.max ? round2((sr.total / sr.max) * 100) : 0;
         sr.grade = sr.complete ? gradeFor(sr.percent, settings.grades) : "";
         tr.subjects[sub.id] = sr;
@@ -137,7 +154,7 @@ function computeStats(cls, rows, settings) {
   const complete = rows.filter((r) => r.status !== "incomplete");
   const passed = rows.filter((r) => r.status === "pass");
   const gradeCounts = {};
-  for (const g of [...settings.grades].sort((a, b) => b.min - a.min)) gradeCounts[g.label] = 0;
+  for (const g of [...settings.grades].sort((a, b) => b.min - a.min)) gradeCounts[gradeLabel(g.label)] = 0;
   for (const r of complete) if (r.grade) gradeCounts[r.grade] = (gradeCounts[r.grade] || 0) + 1;
   const avgPercent = complete.length ? complete.reduce((a, r) => a + r.percent, 0) / complete.length : 0;
   return {

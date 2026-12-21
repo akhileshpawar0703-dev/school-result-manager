@@ -417,24 +417,27 @@ function openClassModal(existing, opts = {}) {
   const draft = existing
     ? JSON.parse(JSON.stringify({ name: existing.name, division: existing.division, exam: existing.exam, role: existing.role, mySubjects: existing.mySubjects, terms: existing.terms, subjects: existing.subjects }))
     : { name: "", division: "", exam: "", role: "class", mySubjects: [], terms: defaultTerms(lang), subjects: null };
-  let openSub = null; // subject whose parts are being edited
+  let openSub = opts.openSubject ? draft.subjects.findIndex((x) => x.id === opts.openSubject) : null; // subject whose parts are being edited
+  if (openSub === -1) openSub = null;
 
   const typeOf = (sub) => {
     const ids = sub.components.map((c) => c.id).join(",");
-    return ids === "ak,sa" ? "aksa" : ids === "ak,so,sw" ? "split" : ids === "ak" ? "ak" : "custom";
+    if (sub.components.length && hasTools(sub) && sub.components.every((c) => partGroup(c))) return "tools";
+    return ids === "ak,sa" ? "aksa" : ids === "ak,sw,so" || ids === "ak,so,sw" ? "split" : ids === "ak" ? "ak" : "custom";
   };
+  const grpMax = (sub, g) => sub.components.filter((c) => partGroup(c) === g).reduce((n, c) => n + (+c.max || 0), 0);
   const presetFromName = () => {
     const lv = classLevel(draft.name);
     return PATTERN_PRESETS.find((p) => [p.ak, p.sa].join() === patternFor(lv).join())?.id || "5-6";
   };
   const comp = (sub, id) => sub.components.find((c) => c.id === id);
-  const saMax = (sub) => SUMMATIVE_IDS.reduce((n, id) => n + (comp(sub, id)?.max || 0), 0);
+  const saMax = (sub) => grpMax(sub, "sa");
   /** a class of इ. 7–8 still on the old 50 + 50 */
   const oldPattern = () => {
     const lv = classLevel(draft.name);
     if (lv === null || lv > 8) return false;
     const [a, b] = patternFor(lv);
-    return draft.subjects.some((x) => x.kind !== "co" && comp(x, "ak") && saMax(x) && (comp(x, "ak").max !== a || saMax(x) !== b));
+    return draft.subjects.some((x) => x.kind !== "co" && grpMax(x, "ak") && saMax(x) && (grpMax(x, "ak") !== a || saMax(x) !== b));
   };
   const grTable = () => {
     const lv = classLevel(draft.name);
@@ -465,24 +468,39 @@ function openClassModal(existing, opts = {}) {
         ${mine ? `<td class="chk"><input type="checkbox" data-mine ${draft.mySubjects.includes(sub.id) ? "checked" : ""} title="${esc(t("cls.iTeach"))}"/></td>` : ""}
         <td><input data-f="name" value="${esc(sub.name)}" /></td>
         <td><select data-f="type">
+          <option value="tools" ${ty === "tools" ? "selected" : ""}>${esc(t(sub.kind === "co" ? "cls.typeToolsCo" : "cls.typeTools"))}</option>
           <option value="aksa" ${ty === "aksa" ? "selected" : ""}>${esc(cn.ak)} + ${esc(cn.sa)}</option>
           <option value="split" ${ty === "split" ? "selected" : ""}>${esc(t("cls.splitType", { a: cn.ak }))}</option>
           <option value="ak" ${ty === "ak" ? "selected" : ""}>${esc(t("cls.onlyAk", { a: cn.ak }))}</option>
           <option value="custom" ${ty === "custom" ? "selected" : ""}>${esc(t("cls.custom"))}</option>
         </select></td>
-        <td>${ty !== "custom" && ak ? `<input data-f="akmax" type="number" min="0" value="${ak.max}" />` : ""}</td>
-        <td>${ty === "aksa" && sa ? `<input data-f="samax" type="number" min="0" value="${sa.max}" />`
+        <td>${ty === "tools" ? `<button class="tools-sum" data-parts="${i}" title="${esc(t("cls.parts"))}">${sub.components.filter((c) => partGroup(c) === "ak").map((c) => `${esc(partShort(c, lang))} ${fmt(c.max)}`).join(" · ")} = <b>${fmt(grpMax(sub, "ak"))}</b></button>`
+          : ty !== "custom" && ak ? `<input data-f="akmax" type="number" min="0" value="${ak.max}" />` : ""}</td>
+        <td>${ty === "tools" ? (saMax(sub) ? `<small class="nowrap">${sub.components.filter((c) => partGroup(c) === "sa").map((c) => `${esc(partShort(c, lang))} ${fmt(c.max)}`).join(" + ")} = <b>${fmt(saMax(sub))}</b></small>` : "–")
+          : ty === "aksa" && sa ? `<input data-f="samax" type="number" min="0" value="${sa.max}" />`
           : ty === "split" ? `<span class="nowrap split-in"><input data-f="somax" type="number" min="0" value="${comp(sub, "so").max}" title="${esc(cn.so)}" /> + <input data-f="swmax" type="number" min="0" value="${comp(sub, "sw").max}" title="${esc(cn.sw)}" /></span>`
           : ty === "custom" ? `<small>${sub.components.map((c) => esc(c.name) + " " + c.max).join(" + ")}</small>` : "–"}</td>
         <td class="nowrap"><b>${subjectMax(sub)}</b></td>
         <td class="nowrap"><button class="icon-btn" data-parts="${i}" title="${esc(t("cls.parts"))}">⚙️</button><button class="icon-btn" data-rm="${i}" title="${esc(t("delete"))}">🗑</button></td>
       </tr>
-      ${openSub === i ? `<tr class="parts-row"><td colspan="${mine ? 7 : 6}">
+      ${openSub === i && ty === "tools" ? `<tr class="parts-row"><td colspan="${mine ? 7 : 6}">
+        <div class="parts-box tools-box">
+          <b>${esc(sub.name)} – ${esc(t("cls.toolsTitle"))}</b> <small class="muted">${esc(t("cls.toolsHelp"))}</small>
+          <div class="tools-grid">${AK_TOOLS.map((tl) => { const c = comp(sub, tl.id); return `<label class="tool-in"><span>${esc(toolLabel(tl.id, lang))}</span><input data-tool="${tl.id}" type="number" min="0" value="${c ? c.max : ""}" placeholder="–" /></label>`; }).join("")}</div>
+          <div class="small">${esc(cn.ak)}: <b data-aksum>${fmt(grpMax(sub, "ak"))}</b></div>
+          ${sub.components.filter((c) => partGroup(c) === "sa").length ? `<b class="mt">${esc(cn.sa)}</b>
+          <div class="tools-grid">${sub.components.map((c, k) => partGroup(c) === "sa" ? `<label class="tool-in"><input data-pn="${k}" value="${esc(c.name)}" /><input data-pm="${k}" type="number" min="0" value="${c.max}" /></label>` : "").join("")}</div>` : ""}
+          <label class="small">${esc(t("fmt.subjectTeacher"))} <input data-steacher value="${esc(sub.teacher || "")}" style="width:180px" /></label>
+          <label class="check"><input type="checkbox" data-intotal ${sub.inTotal !== false ? "checked" : ""}/> ${esc(t("cls.inTotal"))}</label>
+          <label class="small">${esc(t("cls.passPct"))} <input data-pass type="number" min="0" max="100" value="${sub.passPercent ?? ""}" placeholder="${s.settings.subjectPassPercent ?? 33}" style="width:70px" /></label>
+        </div></td></tr>` : ""}
+      ${openSub === i && ty !== "tools" ? `<tr class="parts-row"><td colspan="${mine ? 7 : 6}">
         <div class="parts-box">
           <b>${esc(sub.name)} – ${esc(t("cls.parts"))}</b>
           ${sub.components.map((c, k) => `<div class="part"><input data-pn="${k}" value="${esc(c.name)}" /><input data-pm="${k}" type="number" min="0" value="${c.max}" />
             ${sub.components.length > 1 ? `<button class="icon-btn" data-prm="${k}">✕</button>` : ""}</div>`).join("")}
           <button class="btn btn-ghost btn-sm" data-padd>＋ ${esc(t("cls.addPart"))}</button>
+          <label class="small">${esc(t("fmt.subjectTeacher"))} <input data-steacher value="${esc(sub.teacher || "")}" style="width:180px" /></label>
           <label class="check"><input type="checkbox" data-intotal ${sub.inTotal !== false ? "checked" : ""}/> ${esc(t("cls.inTotal"))}</label>
           <label class="small">${esc(t("cls.passPct"))} <input data-pass type="number" min="0" max="100" value="${sub.passPercent ?? ""}" placeholder="${s.settings.subjectPassPercent ?? 33}" style="width:70px" /></label>
         </div></td></tr>` : ""}`;
@@ -513,7 +531,9 @@ function openClassModal(existing, opts = {}) {
     <div class="row space wrap mt"><h4>📚 ${esc(t("subjects"))}</h4>
       <div class="row gap wrap">
         <select id="cPreset">${PATTERN_PRESETS.map((p) => `<option value="${p.id}" ${p.id === presetFromName() ? "selected" : ""}>${esc(t("cls.preset", { s: p.id, a: p.ak, b: p.sa }))}</option>`).join("")}</select>
-        <label class="check small nomargin"><input type="checkbox" id="cSplit" ${draft.subjects.some((x) => typeOf(x) === "split") ? "checked" : ""} /> ${esc(t("cls.split"))}</label>
+        <select id="cMode" title="${esc(t("cls.modeTitle"))}">
+          ${[["tools", t("cls.typeTools")], ["aksa", `${cn.ak} + ${cn.sa}`], ["split", t("cls.split")]].map(([v, l]) => `<option value="${v}" ${(draft.subjects.find((x) => x.kind !== "co") ? typeOf(draft.subjects.find((x) => x.kind !== "co")) : "tools") === v ? "selected" : ""}>${esc(l)}</option>`).join("")}
+        </select>
         <button class="btn btn-ghost btn-sm" id="applyPreset">${esc(t("cls.applyPreset"))}</button>
         ${others.length ? `<select id="cCopy"><option value="">${esc(t("copySubjectsFrom"))}…</option>${others.map((c) => `<option value="${c.id}">${esc(classLabel(c))}</option>`).join("")}</select>` : ""}
       </div>
@@ -555,7 +575,14 @@ function openClassModal(existing, opts = {}) {
       const sub = draft.subjects[openSub];
       pr.querySelectorAll("[data-pn]").forEach((inp) => (sub.components[+inp.dataset.pn].name = inp.value.trim()));
       pr.querySelectorAll("[data-pm]").forEach((inp) => (sub.components[+inp.dataset.pm].max = +inp.value || 0));
+      if (pr.querySelector("[data-tool]")) {
+        // आकारिक tools: a tool with marks is used, an empty one is not
+        const tools = [...pr.querySelectorAll("[data-tool]")].filter((inp) => +inp.value > 0).map((inp) => ({ id: inp.dataset.tool, name: comp(sub, inp.dataset.tool)?.name || toolLabel(inp.dataset.tool, lang), max: +inp.value }));
+        if (tools.length) sub.components = [...tools, ...sub.components.filter((c) => partGroup(c) === "sa")];
+      }
       sub.inTotal = pr.querySelector("[data-intotal]").checked;
+      const tch = pr.querySelector("[data-steacher]")?.value.trim();
+      if (tch) sub.teacher = tch; else delete sub.teacher;
       const pv = pr.querySelector("[data-pass]").value;
       sub.passPercent = pv === "" ? null : +pv;
     }
@@ -576,16 +603,24 @@ function openClassModal(existing, opts = {}) {
     m.querySelectorAll('[data-f="type"]').forEach((sel) => sel.addEventListener("change", () => {
       read(m);
       const sub = draft.subjects[+sel.closest("tr").dataset.i];
-      const ak = sub.components.find((c) => c.id === "ak")?.max ?? patternFor(classLevel(draft.name))[0];
-      const sa = saMax(sub) || patternFor(classLevel(draft.name))[1];
-      const akN = ak === 100 ? patternFor(classLevel(draft.name))[0] : ak;
-      if (sel.value === "aksa") sub.components = patternComponents(akN, sa, lang, false);
-      else if (sel.value === "split") sub.components = patternComponents(akN, sa, lang, true);
+      const [pa, ps] = patternFor(classLevel(draft.name));
+      const ak = grpMax(sub, "ak") || pa;
+      const sa = saMax(sub) || ps;
+      const akN = sub.kind !== "co" && ak === 100 ? pa : ak;
+      const saN = sub.kind !== "co" && ak === 100 ? ps : sa;
+      if (sel.value === "tools") sub.components = subjectComponents(sub.name, "tools", akN, saN, lang);
+      else if (sel.value === "aksa") sub.components = patternComponents(akN, saN, lang, false);
+      else if (sel.value === "split") sub.components = patternComponents(akN, saN, lang, true);
       else if (sel.value === "ak") sub.components = [{ id: "ak", name: cn.ak, max: 100 }];
       else openSub = +sel.closest("tr").dataset.i;
       redraw(m);
     }));
     m.querySelectorAll("[data-parts]").forEach((b) => b.addEventListener("click", () => { read(m); openSub = openSub === +b.dataset.parts ? null : +b.dataset.parts; redraw(m); }));
+    m.querySelectorAll("[data-tool]").forEach((inp) => inp.addEventListener("input", () => {
+      const sum = [...m.querySelectorAll("[data-tool]")].reduce((n, x) => n + (+x.value || 0), 0);
+      const el = m.querySelector("[data-aksum]");
+      if (el) el.textContent = fmt(sum);
+    }));
     m.querySelectorAll("[data-prm]").forEach((b) => b.addEventListener("click", () => { read(m); draft.subjects[openSub].components.splice(+b.dataset.prm, 1); redraw(m); }));
     m.querySelector("[data-padd]")?.addEventListener("click", () => {
       read(m);
@@ -603,10 +638,10 @@ function openClassModal(existing, opts = {}) {
     m.querySelector("#applyPreset").addEventListener("click", () => {
       read(m);
       const p = PATTERN_PRESETS.find((x) => x.id === m.querySelector("#cPreset").value);
-      const split = m.querySelector("#cSplit").checked;
+      const mode = m.querySelector("#cMode").value;
       for (const sub of draft.subjects) {
-        const ty = typeOf(sub);
-        if (ty === "aksa" || ty === "split") sub.components = patternComponents(p.ak, p.sa, lang, split);
+        if (typeOf(sub) === "custom") continue;
+        sub.components = sub.kind === "co" ? subjectComponents(sub.name, mode === "tools" ? "tools" : "ak", 100, 0, lang) : subjectComponents(sub.name, mode, p.ak, p.sa, lang);
       }
       redraw(m);
     });
@@ -1090,6 +1125,131 @@ function viewMarksTable(root, cls) {
   });
 }
 
+/* ================= सर्वंकष मूल्यमापन तक्ता: one subject, one सत्र, every part in one grid ================= */
+function viewEvalEntry(root, cls) {
+  const s = App.state;
+  const subs = mySubjectsOf(cls);
+  const sub = subs.find((x) => x.id === App.ui.tableSubject) || subs[0];
+  App.ui.tableSubject = sub.id;
+  if (!cls.terms.some((tm) => tm.id === App.ui.tableTerm)) App.ui.tableTerm = cls.terms[0].id;
+  const term = cls.terms.find((x) => x.id === App.ui.tableTerm);
+  const rows = computeResults(cls, s.settings).sort((a, b) => sortByRoll(a.student, b.student));
+  const spec = buildEvalSpec(cls, sub, term, rows);
+  const tt = evalTitles(cls, sub, term);
+  const headHtml = specToHtml({ head: spec.head, body: [] }, "x").replace(/^[\s\S]*?<thead>/, "").replace(/<\/thead>[\s\S]*$/, "");
+  const bodyHtml = spec.body.map((r, ri) => {
+    let ci = 0;
+    return `<tr data-sid="${r.sid}">${r.cells.map((c) => {
+      if (c.key) {
+        const v = c.t;
+        return `<td class="mark-td ${c.c || ""}"><input class="mark-input" data-r="${ri}" data-c="${ci++}" data-col="${c.key}" value="${v === undefined || v === "" ? "" : esc(v)}" inputmode="decimal" autocomplete="off" /></td>`;
+      }
+      return `<td class="${c.c || ""}"${c.k ? ` data-k="${c.k}"` : ""}>${c.t === "" || c.t === undefined ? "" : esc(typeof c.t === "number" ? fmt(c.t) : c.t)}</td>`;
+    }).join("")}</tr>`;
+  }).join("");
+
+  root.innerHTML = `
+    <div class="page-head">
+      <div><h2>📋 ${esc(t("fmt.evalSheet"))}</h2><p class="muted">${esc(classLabel(cls))}</p></div>
+      <div class="row gap wrap">
+        <button class="btn btn-ghost" id="tblBack">← ${esc(t("entry.menu"))}</button>
+        <button class="btn btn-ghost" id="undoBtn">↶ ${esc(t("undo"))}</button>
+        <button class="btn btn-ghost" id="evX">📊 Excel</button>
+        <button class="btn btn-ghost" id="evP">🖨 PDF</button>
+      </div>
+    </div>
+    <div class="toolbar">
+      <select id="evSub">${subs.map((x) => `<option value="${x.id}" ${x.id === sub.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
+      <div class="seg seg-lg">${cls.terms.map((tm) => `<button data-tterm="${tm.id}" class="${tm.id === term.id ? "active" : ""}">${esc(tm.name)}</button>`).join("")}</div>
+      <div class="spacer"></div>
+      <button class="btn btn-ghost btn-sm" id="evParts">⚙️ ${esc(t("fmt.changeTools"))}</button>
+    </div>
+    <div class="note">⌨️ ${esc(t("fmt.gridHelp"))}</div>
+    <div class="card no-pad">
+      <div class="eval-head"><b>${esc(tt.school)}</b><div>${esc(tt.title)}</div><div class="small">${esc(tt.line)}</div></div>
+      <div class="table-wrap sheet-wrap"><table class="table sheet evaltable" id="sheet"><thead>${headHtml}</thead><tbody>${bodyHtml}</tbody></table></div>
+    </div>`;
+
+  const sheet = root.querySelector("#sheet");
+  const refreshRow = (sid) => {
+    const r = computeResults({ ...cls, students: cls.students.filter((x) => x.id === sid) }, s.settings)[0];
+    const sr = r.terms[term.id].subjects[sub.id];
+    const row = sheet.querySelector(`tr[data-sid="${sid}"]`);
+    const put = (k, v) => { const el = row.querySelector(`[data-k="${k}"]`); if (el) el.textContent = v === undefined || v === "" ? "" : typeof v === "number" ? fmt(v) : v; };
+    put("ak", sr.groups.ak);
+    put("sa", sr.groups.sa);
+    put("total", sr.entered ? sr.total : "");
+    put("grade", sr.grade);
+  };
+  const commit = (inp, raw, { undo = true } = {}) => {
+    const sid = inp.closest("tr").dataset.sid;
+    const col = getColumn(cls, inp.dataset.col);
+    const v = parseMark(raw);
+    if (v === null || (typeof v === "number" && v > col.max)) {
+      inp.classList.add("bad");
+      inp.title = v === null ? "?" : t("overMax");
+      return false;
+    }
+    inp.classList.remove("bad");
+    inp.title = "";
+    const cur = cls.marks[sid]?.[col.id];
+    if ((cur ?? "") === v) { inp.value = v; return true; }
+    if (undo) App.pushUndo(cls);
+    cls.marks[sid] = cls.marks[sid] || {};
+    if (v === "") delete cls.marks[sid][col.id];
+    else cls.marks[sid][col.id] = v;
+    inp.value = v;
+    App.save();
+    refreshRow(sid);
+    return true;
+  };
+  const cellAt = (r, c) => sheet.querySelector(`input[data-r="${r}"][data-c="${c}"]`);
+  const move = (inp, dr, dc) => { const n = cellAt(+inp.dataset.r + dr, +inp.dataset.c + dc); if (n) { n.focus(); n.select?.(); } };
+  sheet.querySelectorAll("input.mark-input").forEach((inp) => {
+    inp.addEventListener("focus", () => inp.select());
+    inp.addEventListener("change", () => commit(inp, inp.value));
+    inp.addEventListener("input", () => {
+      const col = getColumn(cls, inp.dataset.col);
+      const v = parseMark(inp.value);
+      inp.classList.toggle("bad", v === null || (typeof v === "number" && v > col.max));
+    });
+    inp.addEventListener("keydown", (e) => {
+      const atStart = inp.selectionStart === 0 && inp.selectionEnd === 0;
+      const atEnd = inp.selectionStart === inp.value.length;
+      const allSel = inp.selectionStart === 0 && inp.selectionEnd === inp.value.length;
+      if (e.key === "Enter") { e.preventDefault(); commit(inp, inp.value); move(inp, e.shiftKey ? -1 : 1, 0); }
+      else if (e.key === "ArrowDown") { e.preventDefault(); move(inp, 1, 0); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); move(inp, -1, 0); }
+      else if (e.key === "ArrowRight" && (atEnd || allSel)) { e.preventDefault(); move(inp, 0, 1); }
+      else if (e.key === "ArrowLeft" && (atStart || allSel)) { e.preventDefault(); move(inp, 0, -1); }
+    });
+    inp.addEventListener("paste", (e) => {
+      const text = (e.clipboardData || window.clipboardData).getData("text");
+      if (!/[\t\n]/.test(text.trim())) return;
+      e.preventDefault();
+      App.pushUndo(cls);
+      const lines = text.replace(/\r/g, "").replace(/\n$/, "").split("\n");
+      const r0 = +inp.dataset.r, c0 = +inp.dataset.c;
+      let bad = 0;
+      lines.forEach((line, dr) => line.split("\t").forEach((val, dc) => {
+        const target = cellAt(r0 + dr, c0 + dc);
+        if (!target) return;
+        target.value = val.trim();
+        if (!commit(target, val.trim(), { undo: false })) bad++;
+      }));
+      if (bad) UI.toast(`${bad} ⚠`, "err");
+    });
+  });
+  root.querySelectorAll("[data-tterm]").forEach((b) => b.addEventListener("click", () => { App.ui.tableTerm = b.dataset.tterm; App.render(); }));
+  root.querySelector("#evSub").addEventListener("change", (e) => { App.ui.tableSubject = e.target.value; App.render(); });
+  root.querySelector("#undoBtn").addEventListener("click", App.doUndo);
+  root.querySelector("#tblBack").addEventListener("click", () => { App.ui.tableSubject = null; Entry.state().mode = null; App.render(); });
+  root.querySelector("#evX").addEventListener("click", () => exportEvalSheets(cls, [sub.id], [term.id]));
+  root.querySelector("#evP").addEventListener("click", () => Print.evalSheets(cls, [sub.id], [term.id]));
+  root.querySelector("#evParts").addEventListener("click", () => openClassModal(cls, { openSubject: sub.id }));
+  setTimeout(() => cellAt(0, 0)?.focus(), 60);
+}
+
 function statusBadge(status) {
   return `<span class="badge badge-${status}">${esc(statusLabel(status))}</span>`;
 }
@@ -1146,6 +1306,9 @@ function viewSettings(root) {
           <div class="form-row"><label>${esc(t("overallPass"))}</label><input type="number" min="0" max="100" data-set="overallPassPercent" value="${s.overallPassPercent}" /></div>
         </div>
         <label class="check"><input type="checkbox" data-set="showRank" ${s.showRank !== false ? "checked" : ""}/> ${esc(t("set.showRank"))}</label>
+        <label class="check"><input type="checkbox" data-set="marathiGrades" ${s.marathiGrades !== false ? "checked" : ""}/> ${esc(t("set.marathiGrades"))}</label>
+        <div class="form-row"><label>${esc(t("set.evalMode"))}</label>
+          <select data-set="evalMode"><option value="tools" ${s.evalMode !== "aksa" ? "selected" : ""}>${esc(t("set.evalTools"))}</option><option value="aksa" ${s.evalMode === "aksa" ? "selected" : ""}>${esc(t("set.evalTotals"))}</option></select></div>
         <button class="btn btn-ghost btn-sm" id="maGrades">↺ ${esc(t("set.mhGrades"))}</button>
       </section>
 
