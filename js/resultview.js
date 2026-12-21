@@ -117,7 +117,7 @@ function buildResultSpec(cls, rows, { selectable = false, sel = null, screen = f
   cls.subjects.forEach((sub, si) => {
     const band = ` band-${si % 6}`;
     const gs = partGroups(sub);
-    head1.push({ t: sub.name, cs: gs.length + 2, c: "sub-h" + band });
+    head1.push({ t: sub.name, cs: gs.length + 2, c: "sub-h" + band, h: screen && gs.every((g) => g.id === "ak" || g.id === "sa") ? `<button class="sub-open" data-open-eval="${sub.id}" title="${esc(t("fmt.openSheet"))}">${esc(sub.name)} <span>📋</span></button>` : undefined });
     for (const g of gs) { head2.push({ t: g.name, c: "rot" + band }); head3.push({ t: g.max, c: "max" + band }); }
     head2.push({ t: t("total"), c: "rot tot-h" + band }, { t: t("grade"), c: "rot gr-h" + band });
     head3.push({ t: subjectMax(sub), c: "max" + band }, { t: "", c: "max" + band });
@@ -352,7 +352,7 @@ function viewResults(root, cls) {
       { id: "selDelete", label: "🗑 " + t("deleteSelected"), cls: "btn-danger" },
     ])}
     <div class="card no-pad"><div class="table-wrap rtable-wrap">${specToHtml(spec, "table rtable selectable")}</div></div>
-    <p class="muted small">${esc(t("res.note"))}</p>
+    <p class="muted small">🧮 ${esc(t("fmt.resAuto"))}</p>
 
     <div class="analysis-grid">
       <section class="card">
@@ -386,6 +386,7 @@ function viewResults(root, cls) {
   root.querySelector("#printCards").addEventListener("click", () => Print.reportCards(cls));
   root.querySelector("#xlsx").addEventListener("click", () => exportResultWorkbook(cls));
   root.querySelector("#markList").addEventListener("click", () => openMarkListModal(cls));
+  root.querySelectorAll("[data-open-eval]").forEach((b) => b.addEventListener("click", () => openEvalEntry(cls, b.dataset.openEval, cls.terms[0].id)));
 }
 
 /** Subject teacher: the सर्वंकष मूल्यमापन तक्ता of my subjects (one सत्र at a time) + send to the class teacher */

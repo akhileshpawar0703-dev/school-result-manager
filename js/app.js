@@ -469,10 +469,10 @@ function openClassModal(existing, opts = {}) {
         <td><input data-f="name" value="${esc(sub.name)}" /></td>
         <td><select data-f="type">
           <option value="tools" ${ty === "tools" ? "selected" : ""}>${esc(t(sub.kind === "co" ? "cls.typeToolsCo" : "cls.typeTools"))}</option>
-          <option value="aksa" ${ty === "aksa" ? "selected" : ""}>${esc(cn.ak)} + ${esc(cn.sa)}</option>
-          <option value="split" ${ty === "split" ? "selected" : ""}>${esc(t("cls.splitType", { a: cn.ak }))}</option>
-          <option value="ak" ${ty === "ak" ? "selected" : ""}>${esc(t("cls.onlyAk", { a: cn.ak }))}</option>
-          <option value="custom" ${ty === "custom" ? "selected" : ""}>${esc(t("cls.custom"))}</option>
+          ${ty === "aksa" ? `<option value="aksa" selected>${esc(cn.ak)} + ${esc(cn.sa)} (${esc(t("cls.oldWay"))})</option>` : ""}
+          ${ty === "split" ? `<option value="split" selected>${esc(t("cls.splitType", { a: cn.ak }))} (${esc(t("cls.oldWay"))})</option>` : ""}
+          ${ty === "ak" ? `<option value="ak" selected>${esc(t("cls.onlyAk", { a: cn.ak }))} (${esc(t("cls.oldWay"))})</option>` : ""}
+          ${ty === "custom" ? `<option value="custom" selected>${esc(t("cls.custom"))}</option>` : ""}
         </select></td>
         <td>${ty === "tools" ? `<button class="tools-sum" data-parts="${i}" title="${esc(t("cls.parts"))}">${sub.components.filter((c) => partGroup(c) === "ak").map((c) => `${esc(partShort(c, lang))} ${fmt(c.max)}`).join(" · ")} = <b>${fmt(grpMax(sub, "ak"))}</b></button>`
           : ty !== "custom" && ak ? `<input data-f="akmax" type="number" min="0" value="${ak.max}" />` : ""}</td>
@@ -531,9 +531,6 @@ function openClassModal(existing, opts = {}) {
     <div class="row space wrap mt"><h4>📚 ${esc(t("subjects"))}</h4>
       <div class="row gap wrap">
         <select id="cPreset">${PATTERN_PRESETS.map((p) => `<option value="${p.id}" ${p.id === presetFromName() ? "selected" : ""}>${esc(t("cls.preset", { s: p.id, a: p.ak, b: p.sa }))}</option>`).join("")}</select>
-        <select id="cMode" title="${esc(t("cls.modeTitle"))}">
-          ${[["tools", t("cls.typeTools")], ["aksa", `${cn.ak} + ${cn.sa}`], ["split", t("cls.split")]].map(([v, l]) => `<option value="${v}" ${(draft.subjects.find((x) => x.kind !== "co") ? typeOf(draft.subjects.find((x) => x.kind !== "co")) : "tools") === v ? "selected" : ""}>${esc(l)}</option>`).join("")}
-        </select>
         <button class="btn btn-ghost btn-sm" id="applyPreset">${esc(t("cls.applyPreset"))}</button>
         ${others.length ? `<select id="cCopy"><option value="">${esc(t("copySubjectsFrom"))}…</option>${others.map((c) => `<option value="${c.id}">${esc(classLabel(c))}</option>`).join("")}</select>` : ""}
       </div>
@@ -638,10 +635,9 @@ function openClassModal(existing, opts = {}) {
     m.querySelector("#applyPreset").addEventListener("click", () => {
       read(m);
       const p = PATTERN_PRESETS.find((x) => x.id === m.querySelector("#cPreset").value);
-      const mode = m.querySelector("#cMode").value;
       for (const sub of draft.subjects) {
         if (typeOf(sub) === "custom") continue;
-        sub.components = sub.kind === "co" ? subjectComponents(sub.name, mode === "tools" ? "tools" : "ak", 100, 0, lang) : subjectComponents(sub.name, mode, p.ak, p.sa, lang);
+        sub.components = sub.kind === "co" ? subjectComponents(sub.name, "tools", 100, 0, lang) : subjectComponents(sub.name, "tools", p.ak, p.sa, lang);
       }
       redraw(m);
     });
@@ -725,6 +721,7 @@ function viewStudents(root, cls) {
     <div class="page-head">
       <div><h2>${esc(t("nav.students"))}</h2><p class="muted">${esc(classLabel(cls))} · ${esc(t("totalStudents"))}: ${fmt(cls.students.length)}</p></div>
       <div class="row gap wrap">
+        ${cls.students.length > 1 ? `<button class="btn btn-ghost" id="rollOrder">🔢 ${esc(t("roll.button"))}</button>` : ""}
         <button class="btn btn-ghost" id="addMany">📋 ${esc(t("addMany"))}</button>
         <button class="btn btn-primary" id="addStudent">＋ ${esc(t("addStudent"))}</button>
       </div>
@@ -762,6 +759,7 @@ function viewStudents(root, cls) {
   bindSearch(root);
   root.querySelectorAll("[data-sort]").forEach((h) => h.addEventListener("click", () => { toggleSort("students", h.dataset.sort); App.render(); }));
   root.querySelector("#addStudent").addEventListener("click", () => openStudentModal(cls));
+  root.querySelector("#rollOrder")?.addEventListener("click", () => openRollModal(cls));
   root.querySelector("#addMany").addEventListener("click", () => openAddManyModal(cls));
   root.querySelector("#addMany2")?.addEventListener("click", () => openAddManyModal(cls));
   root.querySelectorAll("[data-edit]").forEach((b) => b.addEventListener("click", () => openStudentModal(cls, cls.students.find((s) => s.id === b.dataset.edit))));
@@ -1125,6 +1123,86 @@ function viewMarksTable(root, cls) {
   });
 }
 
+/* ================= हजेरी क्रमांक (roll numbers): rearrange ================= */
+/** by name / surname, boys or girls first, or keep the order and number again; move anyone up / down; marks stay with the student */
+function openRollModal(cls) {
+  const lang = currentLang() === "mr" ? "mr" : "en";
+  const st = { by: "keep", group: "none", start: 1, order: [...cls.students].sort(sortByRoll).map((x) => x.id) };
+  const byId = new Map(cls.students.map((x) => [x.id, x]));
+  const nameKey = (x, by) => {
+    const n = stName(x).replace(/^(कु\.|कुमारी|कु)\s*/, "").trim();
+    if (by !== "surname") return n;
+    const w = n.split(/\s+/);
+    return w[w.length - 1] + " " + n;
+  };
+  const genderRank = (x) => (st.group === "none" ? 0 : x.gender === st.group ? 0 : x.gender ? 1 : 2);
+  const sortNow = () => {
+    let arr = st.order.map((id) => byId.get(id));
+    if (st.by !== "keep" && st.by !== "manual") arr.sort((a, b) => nameKey(a, st.by).localeCompare(nameKey(b, st.by), lang));
+    arr.sort((a, b) => genderRank(a) - genderRank(b)); // stable: keeps the name order inside each group
+    st.order = arr.map((x) => x.id);
+  };
+  const opt = (name, val, label, cur) => `<label class="chip ${cur === val ? "on" : ""}"><input type="radio" name="${name}" value="${val}" ${cur === val ? "checked" : ""}/> ${esc(label)}</label>`;
+  const listHtml = () => st.order.map((id, i) => {
+    const x = byId.get(id);
+    const nw = st.start + i;
+    const changed = String(x.roll) !== String(nw);
+    return `<div class="rn-row ${changed ? "changed" : ""}" data-i="${i}">
+      <span class="rn-new">${fmt(nw)}</span><span class="rn-old">${changed ? `${esc(t("roll.was"))} ${fmt(x.roll)}` : "✓"}</span>
+      <span class="rn-name">${esc(stName(x))}</span><span class="rn-g">${x.gender === "male" ? "👦" : x.gender === "female" ? "👧" : ""}</span>
+      <span class="rn-btns"><button class="icon-btn" data-up="${i}" ${i ? "" : "disabled"} title="${esc(t("roll.up"))}">▲</button><button class="icon-btn" data-down="${i}" ${i < st.order.length - 1 ? "" : "disabled"} title="${esc(t("roll.down"))}">▼</button></span>
+    </div>`;
+  }).join("");
+  const m = UI.modal({
+    title: "🔢 " + t("roll.title"),
+    wide: true,
+    body: `
+      <p class="muted">${esc(t("roll.help"))}</p>
+      <h4>${esc(t("roll.orderBy"))}</h4>
+      <div class="chip-grid" id="rnBy">${opt("rnBy", "keep", t("roll.keep"), st.by)}${opt("rnBy", "name", t("roll.byName"), st.by)}${opt("rnBy", "surname", t("roll.bySurname"), st.by)}</div>
+      <h4>${esc(t("roll.groupBy"))}</h4>
+      <div class="chip-grid" id="rnGroup">${opt("rnGroup", "none", t("roll.together"), st.group)}${opt("rnGroup", "male", t("roll.boysFirst"), st.group)}${opt("rnGroup", "female", t("roll.girlsFirst"), st.group)}</div>
+      <div class="form-row mt" style="max-width:220px"><label>${esc(t("roll.start"))}</label><input type="number" id="rnStart" min="0" value="${st.start}" /></div>
+      <div class="rn-list" id="rnList">${listHtml()}</div>`,
+    actions: [
+      { label: t("cancel"), cls: "btn-ghost" },
+      {
+        label: "✔ " + t("roll.save"), cls: "btn-primary", onClick: () => {
+          const before = cls.students.map((x) => [x.id, x.roll]);
+          st.order.forEach((id, i) => (byId.get(id).roll = String(st.start + i)));
+          cls.students.sort(sortByRoll);
+          App.save();
+          App.render();
+          UI.toast(t("roll.saved", { n: fmt(st.order.length) }), "ok", {
+            label: "↶ " + t("undo"),
+            onClick: () => { for (const [id, r] of before) { const x = cls.students.find((y) => y.id === id); if (x) x.roll = r; } cls.students.sort(sortByRoll); App.save(); App.render(); },
+          });
+        },
+      },
+    ],
+  });
+  const redraw = () => {
+    m.querySelector("#rnList").innerHTML = listHtml();
+    m.querySelectorAll('input[type="radio"]').forEach((r) => r.closest(".chip").classList.toggle("on", r.checked));
+    bindList();
+  };
+  const bindList = () => {
+    m.querySelectorAll("[data-up],[data-down]").forEach((b) => b.addEventListener("click", () => {
+      const i = +(b.dataset.up ?? b.dataset.down);
+      const j = b.dataset.up !== undefined ? i - 1 : i + 1;
+      [st.order[i], st.order[j]] = [st.order[j], st.order[i]];
+      st.by = "manual";
+      m.querySelectorAll('input[name="rnBy"]').forEach((r) => (r.checked = false));
+      redraw();
+      m.querySelector(`[data-i="${j}"]`)?.scrollIntoView({ block: "nearest" });
+    }));
+  };
+  m.querySelectorAll('input[name="rnBy"]').forEach((r) => r.addEventListener("change", () => { st.by = r.value; sortNow(); redraw(); }));
+  m.querySelectorAll('input[name="rnGroup"]').forEach((r) => r.addEventListener("change", () => { st.group = r.value; sortNow(); redraw(); }));
+  m.querySelector("#rnStart").addEventListener("input", (e) => { st.start = Math.max(0, parseInt(e.target.value, 10) || 0); redraw(); });
+  bindList();
+}
+
 /* ================= सर्वंकष मूल्यमापन तक्ता: one subject, one सत्र, every part in one grid ================= */
 function viewEvalEntry(root, cls) {
   const s = App.state;
@@ -1307,8 +1385,6 @@ function viewSettings(root) {
         </div>
         <label class="check"><input type="checkbox" data-set="showRank" ${s.showRank !== false ? "checked" : ""}/> ${esc(t("set.showRank"))}</label>
         <label class="check"><input type="checkbox" data-set="marathiGrades" ${s.marathiGrades !== false ? "checked" : ""}/> ${esc(t("set.marathiGrades"))}</label>
-        <div class="form-row"><label>${esc(t("set.evalMode"))}</label>
-          <select data-set="evalMode"><option value="tools" ${s.evalMode !== "aksa" ? "selected" : ""}>${esc(t("set.evalTools"))}</option><option value="aksa" ${s.evalMode === "aksa" ? "selected" : ""}>${esc(t("set.evalTotals"))}</option></select></div>
         <button class="btn btn-ghost btn-sm" id="maGrades">↺ ${esc(t("set.mhGrades"))}</button>
       </section>
 

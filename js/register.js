@@ -214,7 +214,9 @@ function viewRegister(root) {
       <button class="cchip ${ui.cls === "all" ? "on" : ""}" data-c="all">${esc(t("filterAll"))} <small>${fmt(all.length)}</small></button>
       ${classes.map((c) => `<button class="cchip ${ui.cls === c.key ? "on" : ""}" data-c="${esc(c.key)}">${esc(c.name)}${c.section ? " – " + esc(c.section) : ""} <small>${fmt(c.n)}</small></button>`).join("")}
     </div>
-    <div class="toolbar"><input type="search" id="regSearch" class="search" placeholder="${esc(t("search"))}" value="${esc(ui.q)}" /></div>
+    <div class="toolbar"><input type="search" id="regSearch" class="search" placeholder="${esc(t("search"))}" value="${esc(ui.q)}" />
+      ${(() => { const c = ui.cls !== "all" && App.state.classes.find((x) => classKey(x.name, x.division) === ui.cls); return c && c.students.length > 1 ? `<button class="btn btn-ghost" id="regRoll" data-cid="${c.id}">🔢 ${esc(t("roll.button"))} – ${esc(classLabel(c))}</button>` : ""; })()}
+    </div>
     ${selectionBar(sel.size, [
       { id: "regMakeClass", label: "🏫 " + t("reg.makeClass"), cls: "btn-primary" },
       { id: "regDelete", label: "🗑 " + t("deleteSelected"), cls: "btn-danger" },
@@ -251,6 +253,7 @@ function viewRegister(root) {
     s2.setSelectionRange(pos, pos);
   });
   root.querySelector("#regMore")?.addEventListener("click", () => { ui.limit += 500; App.render(); });
+  root.querySelector("#regRoll")?.addEventListener("click", (e) => openRollModal(App.state.classes.find((x) => x.id === e.currentTarget.dataset.cid)));
   root.querySelector("#regMr")?.addEventListener("click", () => {
     const n = convertAllMarathi(Register.list());
     App.render();

@@ -49,11 +49,19 @@ No server and no login: data stays on the device.
 - **सर्वंकष मूल्यमापन तक्ता** (per subject and सत्र) – the 8 आकारिक tools (दैनंदिन निरीक्षण, तोंडी काम, प्रात्य./प्रयोग,
   उपक्रम/कृती, प्रकल्प, चाचणी, स्वाध्याय/वर्गकार्य, इतर) + एकूण (अ), संकलित लेखी / तोंडी + एकूण (ब), एकूण (अ+ब), श्रेणी,
   maximum-marks row and the श्रेणी count. Fill it in the app like Excel (Marks entry → "सर्वंकष तक्ता"), print it, or export it.
+- **Marks entry by parts:** choose subject → **आकारिक** or **संकलित** → then what to fill: the 8 आकारिक tools
+  (tools a subject does not use are greyed) or **लेखी / तोंडी**. एकूण (अ), एकूण (ब), एकूण and श्रेणी are worked out
+  automatically and shown while typing; after one part, "पुढचा भाग" goes on to the next.
+- Every class follows this format: classes made earlier with only आकारिक / संकलित totals change by themselves when
+  no marks are typed yet; with marks, one button changes them (with a warning and undo).
+- **Roll numbers:** Students (or School register → class) → "हजेरी क्रमांक लावा": by name, by surname, boys first /
+  girls first, or keep the order; move anyone up / down; choose the first number. Marks stay with each student.
+- The निकाल पत्रक fills itself from the सर्वंकष sheets; tap a subject name in the result to open its sheet.
 - The Excel result file works like a school workbook: first sheet निकाल पत्रक, then one सर्वंकष sheet per subject and
   सत्र; आकारिक / संकलित in the निकाल पत्रक are formulas pointing at those sheets, totals / टक्केवारी / श्रेणी are formulas too.
 - Usual tool marks per subject are pre-filled (languages तोंडी 10, उपक्रम 5, चाचणी 20, स्वाध्याय 5; गणित with प्रकल्प;
   विज्ञान with प्रयोग and संकलित प्रात्यक्षिक; कला / शा.शि. 30-50-20; माहिती तंत्रज्ञान 20-50-30; स्काउट-गाईड 30-40-30) and
-  can be changed per subject (⚙). Grades in Marathi letters (अ१ … इ२). Settings can switch new classes to "only totals".
+  can be changed per subject (⚙). Grades in Marathi letters (अ१ … इ२).
 
 **Result pattern (Maharashtra CCE, fully customizable)**
 - Two **सत्र** per year (प्रथम सत्र, द्वितीय सत्र) – rename them or add more

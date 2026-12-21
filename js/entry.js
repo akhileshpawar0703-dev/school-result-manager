@@ -104,13 +104,11 @@ function viewEntryHub(root, cls) {
             </button>`;
           }).join("")}
         </div>
-        ${isClassTeacher(cls) && App.state.settings.evalMode !== "aksa" && !cls.subjects.some(hasTools) ? `<p class="note small mt">💡 ${esc(t("fmt.switchHint"))} <button class="btn btn-ghost btn-sm" id="toTools">⚙️ ${esc(t("editClass"))}</button></p>` : ""}
-        ${sub && sub.components.length > 1 ? `
-        <h3 class="mt">${esc(t("entry.choosePart"))} – <span class="accent">${esc(sub.name)}</span></h3>
-        <div class="seg seg-lg">${sub.components.map((c) => {
-          const n = Entry.progress(cls, getColumn(cls, colKey(termId, sub.id, c.id)));
-          return `<button data-comp="${c.id}" class="${c.id === e.compId ? "active" : ""}">${esc(c.name)} <small>(${fmt(c.max)}) · ${fmt(n)}/${fmt(total)}</small></button>`;
-        }).join("")}</div>` : ""}
+        ${(() => {
+          const old = subjects.filter(isTotalsSubject);
+          return old.length ? `<p class="note small mt">⚠️ ${esc(t("fmt.oldSubjects", { s: old.map((x) => x.name).join(", ") }))} <button class="btn btn-primary btn-sm" id="toTools">📋 ${esc(t("fmt.convert"))}</button></p>` : "";
+        })()}
+        ${sub ? partPickerHtml(cls, sub, termId, e.compId, total) : ""}
       </div>
     </section>
 
@@ -130,7 +128,19 @@ function viewEntryHub(root, cls) {
     </section>`;
 
   root.querySelector("#hubHelp").addEventListener("click", openHelp);
-  root.querySelector("#toTools")?.addEventListener("click", () => openClassModal(cls));
+  root.querySelector("#toTools")?.addEventListener("click", () => convertToTools(cls, subjects.filter(isTotalsSubject)));
+  root.querySelectorAll("[data-grp]").forEach((b) => b.addEventListener("click", () => {
+    // आकारिक / संकलित: go to its first part that still has empty marks
+    const comps = sub.components.filter((c) => partGroup(c) === b.dataset.grp);
+    const first = comps.find((c) => Entry.progress(cls, getColumn(cls, colKey(termId, sub.id, c.id))) < total) || comps[0];
+    e.compId = first.id;
+    App.render();
+    setTimeout(() => document.querySelector(".sub-opts")?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
+  }));
+  root.querySelectorAll("[data-addtool]").forEach((b) => b.addEventListener("click", () => {
+    UI.toast(t("fmt.toolUnused"));
+    openClassModal(cls, { openSubject: sub.id });
+  }));
   bindRoleAsk(root, cls);
   root.querySelector("#hubMe").addEventListener("click", () => (App.ui.me = null));
   root.querySelectorAll("[data-cls]").forEach((b) => b.addEventListener("click", () => {
@@ -180,6 +190,54 @@ function viewEntryHub(root, cls) {
   }));
 }
 
+/** "भाग निवडा": आकारिक / संकलित, then its parts – the 8 आकारिक tools or लेखी / तोंडी. एकूण and श्रेणी are worked out by the app. */
+function partPickerHtml(cls, sub, termId, compId, total) {
+  const lang = currentLang();
+  const gs = partGroups(sub);
+  const progress = (c) => Entry.progress(cls, getColumn(cls, colKey(termId, sub.id, c.id)));
+  if (!gs.every((g) => g.id === "ak" || g.id === "sa")) {
+    // a subject with its own parts
+    if (sub.components.length < 2) return "";
+    return `<h3 class="mt">${esc(t("entry.choosePart"))} – <span class="accent">${esc(sub.name)}</span></h3>
+      <div class="seg seg-lg">${sub.components.map((c) => `<button data-comp="${c.id}" class="${c.id === compId ? "active" : ""}">${esc(c.name)} <small>(${fmt(c.max)}) · ${fmt(progress(c))}/${fmt(total)}</small></button>`).join("")}</div>`;
+  }
+  const cur = sub.components.find((c) => c.id === compId) || sub.components[0];
+  const curG = partGroup(cur);
+  const groupDone = (g) => cls.students.filter((st) => g.comps.every((c) => (cls.marks[st.id]?.[colKey(termId, sub.id, c.id)] ?? "") !== "")).length;
+  const g = gs.find((x) => x.id === curG);
+  const opts = curG === "ak"
+    ? AK_TOOLS.map((tl) => ({ id: tl.id, name: toolLabel(tl.id, lang), comp: sub.components.find((c) => c.id === tl.id) || null }))
+    : g.comps.map((c) => ({ id: c.id, name: partShort(c, lang), comp: c }));
+  return `
+    <h3 class="mt">${esc(t("entry.choosePart"))} – <span class="accent">${esc(sub.name)}</span></h3>
+    <div class="seg seg-lg grp-seg">${gs.map((x) => `<button data-grp="${x.id}" class="${x.id === curG ? "active" : ""}">${esc(x.name)} <small>(${fmt(x.max)}) · ${fmt(groupDone(x))}/${fmt(total)}</small></button>`).join("")}</div>
+    <h4 class="mt">${esc(t("fmt.chooseSub", { g: g.name }))}</h4>
+    <div class="sub-opts">${opts.map((o) => o.comp
+      ? `<button class="sub-opt ${o.id === cur.id ? "active" : ""}" data-comp="${o.id}"><b>${esc(o.name)}</b><small>${esc(t("fmt.outOf", { n: fmt(o.comp.max) }))} · ${fmt(progress(o.comp))}/${fmt(total)}</small></button>`
+      : `<button class="sub-opt off" data-addtool="${o.id}" title="${esc(t("fmt.toolUnused"))}"><b>${esc(o.name)}</b><small>–</small></button>`).join("")}</div>
+    <p class="small muted mt">🧮 ${esc(t("fmt.autoCalc"))}</p>`;
+}
+
+/** change subjects that have only आकारिक / संकलित totals to the सर्वंकष format */
+function convertToTools(cls, subs) {
+  if (!subs.length) return;
+  const lang = currentLang();
+  const go = () => {
+    const before = JSON.stringify(cls.subjects);
+    for (const x of subs) x.components = toToolsComponents(x, lang);
+    App.save();
+    App.render();
+    UI.toast(t("fmt.converted", { n: fmt(subs.length) }), "ok", { label: "↶ " + t("undo"), onClick: () => { cls.subjects = JSON.parse(before); App.save(); App.render(); } });
+  };
+  const withMarks = subs.filter((x) => hasMarksFor(cls, x, x.components));
+  if (!withMarks.length) return go();
+  UI.modal({
+    title: t("fmt.convert"),
+    body: `<p>${esc(t("fmt.convertWarn", { s: withMarks.map((x) => x.name).join(", ") }))}</p>`,
+    actions: [{ label: t("cancel"), cls: "btn-ghost" }, { label: "📋 " + t("fmt.convert"), cls: "btn-primary", onClick: go }],
+  });
+}
+
 /* ---------- one by one (roll by roll) ---------- */
 function rollOrder(cls, sub, onlyEmpty) {
   return [...cls.students].sort(sortByRoll)
@@ -208,7 +266,7 @@ function viewRollEntry(root, cls) {
   root.innerHTML = `
     <div class="re-top">
       <button class="btn btn-ghost" id="reBack">← ${esc(t("entry.menu"))}</button>
-      <div class="re-title"><b>${esc(sub.name)}</b><span class="muted">${esc(classLabel(cls))} · ${esc(t("outOf"))} ${fmt(sub.max)}</span></div>
+      <div class="re-title"><b>${esc(sub.name)}</b><span class="muted">${esc(classLabel(cls))} · ${esc(t("fmt.outOf", { n: fmt(sub.max) }))}</span></div>
       <label class="check small"><input type="checkbox" id="reSpeak" ${e.speak ? "checked" : ""}/> 🔊 ${esc(t("entry.speak"))}</label>
     </div>
     <div class="re-progress"><div id="reBar"></div></div>
@@ -223,6 +281,7 @@ function viewRollEntry(root, cls) {
         <span class="re-max">/ ${fmt(sub.max)}</span>
       </div>
       <div class="re-msg" id="reMsg">${esc(t("entry.pressEnter"))}</div>
+      <div class="re-calc" id="reCalc"></div>
       <div class="re-actions">
         <button type="button" class="btn btn-ghost btn-lg" id="rePrev">← ${esc(t("entry.prev"))}</button>
         <button type="button" class="btn btn-warn btn-lg" id="reAB">AB ${esc(t("entry.absent"))}</button>
@@ -242,6 +301,22 @@ function viewRollEntry(root, cls) {
 
   const input = root.querySelector("#reInput");
   const msg = root.querySelector("#reMsg");
+  const calc = root.querySelector("#reCalc");
+  /** this student's totals and श्रेणी, worked out from all parts (with the mark being typed) */
+  const calcLine = (sid, pending) => {
+    const marks = { ...(cls.marks[sid] || {}) };
+    if (pending !== undefined) { if (pending === "") delete marks[sub.id]; else marks[sub.id] = pending; }
+    const r = computeResults({ ...cls, students: [byId.get(sid)], marks: { [sid]: marks } }, App.state.settings)[0];
+    const sr = r.terms[sub.term.id].subjects[sub.subject.id];
+    const show = (v) => (v === undefined || v === "" ? "–" : fmt(v));
+    const parts = partGroups(sub.subject).map((g) => `<span>${esc(g.id === "ak" ? t("fmt.totA") : g.id === "sa" ? t("fmt.totB") : g.name)}: <b>${show(sr.groups[g.id])}</b>/${fmt(g.max)}</span>`);
+    parts.push(`<span>${esc(t("total"))}: <b>${sr.entered ? fmt(sr.total) : "–"}</b>/${fmt(sr.max)}</span>`, `<span class="re-grade">${esc(t("grade"))}: <b>${sr.complete ? esc(sr.grade) : "–"}</b></span>`);
+    return parts.join("");
+  };
+  input.addEventListener("input", () => {
+    const v = parseMark(input.value);
+    if (v !== null && !(typeof v === "number" && v > sub.max)) calc.innerHTML = calcLine(e.order[e.idx], v);
+  });
 
   const show = () => {
     const id = e.order[e.idx];
@@ -249,6 +324,7 @@ function viewRollEntry(root, cls) {
     const v = cls.marks[id]?.[sub.id];
     root.querySelector("#reRoll").textContent = fmt(st.roll);
     root.querySelector("#reName").textContent = stName(st);
+    calc.innerHTML = calcLine(id);
     input.value = v === undefined ? "" : v;
     input.classList.remove("bad");
     msg.className = "re-msg";
@@ -338,6 +414,10 @@ function viewRollSummary(root, cls, sub) {
   const empty = rows.filter((st) => (cls.marks[st.id]?.[sub.id] ?? "") === "");
   const ab = rows.filter((st) => cls.marks[st.id]?.[sub.id] === "AB");
   const done = rows.length - empty.length;
+  // the next part of this subject that still has empty marks (next tool, then लेखी / तोंडी)
+  const comps = sub.subject.components;
+  const at = comps.findIndex((c) => c.id === sub.comp.id);
+  const next = [...comps.slice(at + 1), ...comps.slice(0, at)].find((c) => rows.some((st) => (cls.marks[st.id]?.[colKey(sub.term.id, sub.subject.id, c.id)] ?? "") === ""));
   root.innerHTML = `
     <div class="card re-summary">
       <div class="empty big">${empty.length ? "📝" : "🎉"}<h2>${esc(empty.length ? t("entry.almost") : t("entry.allDone"))}</h2>
@@ -350,6 +430,7 @@ function viewRollSummary(root, cls, sub) {
       ${empty.length ? `<p><b>${esc(t("entry.emptyList"))}</b> ${empty.map((st) => fmt(st.roll)).join(", ")}</p>` : ""}
       <div class="row gap wrap center-row">
         ${empty.length ? `<button class="btn btn-primary btn-lg" id="sumFill">✍️ ${esc(t("entry.fillEmpty"))}</button>` : ""}
+        ${next ? `<button class="btn ${empty.length ? "btn-ghost" : "btn-primary"} btn-lg" id="sumNext">➡️ ${esc(t("fmt.nextPart", { p: partShort(next, currentLang()) }))}</button>` : ""}
         <button class="btn btn-ghost btn-lg" id="sumAgain">↺ ${esc(t("entry.checkAgain"))}</button>
         <button class="btn btn-ghost btn-lg" id="sumMenu">${esc(t("entry.otherSubject"))}</button>
         <a class="btn btn-success btn-lg" href="#results">📊 ${esc(t("nav.results"))}</a>
@@ -358,6 +439,7 @@ function viewRollSummary(root, cls, sub) {
   root.querySelector("#sumFill")?.addEventListener("click", () => { e.onlyEmpty = true; startRollEntry(cls); App.render(); });
   root.querySelector("#sumAgain").addEventListener("click", () => { e.onlyEmpty = false; startRollEntry(cls); e.idx = 0; App.render(); });
   root.querySelector("#sumMenu").addEventListener("click", () => { e.mode = null; App.render(); });
+  root.querySelector("#sumNext")?.addEventListener("click", () => { e.compId = next.id; e.onlyEmpty = false; startRollEntry(cls); App.render(); });
 }
 
 /* ---------- upload a file of roll numbers and marks ---------- */
@@ -479,7 +561,7 @@ function viewUpload(root, cls) {
   root.innerHTML = `
     <div class="re-top">
       <button class="btn btn-ghost" id="upBack">← ${esc(t("entry.menu"))}</button>
-      <div class="re-title"><b>${esc(t("entry.wayUpload"))} – ${esc(sub.name)}</b><span class="muted">${esc(classLabel(cls))} · ${esc(t("outOf"))} ${fmt(sub.max)}</span></div>
+      <div class="re-title"><b>${esc(t("entry.wayUpload"))} – ${esc(sub.name)}</b><span class="muted">${esc(classLabel(cls))} · ${esc(t("fmt.outOf", { n: fmt(sub.max) }))}</span></div>
     </div>
     ${rows ? renderUploadReview(cls, sub, rows) : `
     <div class="card">

@@ -194,11 +194,32 @@ function defaultSubjectNames(level, lang) {
   return [...(mr ? ["मराठी", "हिंदी", "इंग्रजी", "गणित", "विज्ञान", "इतिहास व नागरिकशास्त्र", "भूगोल"] : ["Marathi", "Hindi", "English", "Mathematics", "Science", "History & Civics", "Geography"]), ...co];
 }
 
-/** how a new subject is entered: "tools" = सर्वंकष मूल्यमापन (आकारिक साधने + संकलित लेखी/तोंडी), "aksa" = only the two totals */
-function defaultEvalMode(level) {
-  const pref = typeof App !== "undefined" && App.state?.settings?.evalMode;
-  if (pref) return pref;
-  return level === null || level === undefined || level <= 8 ? "tools" : "aksa";
+/** every subject follows the सर्वंकष मूल्यमापन format: आकारिक साधने + संकलित लेखी / तोंडी */
+function defaultEvalMode() {
+  return "tools";
+}
+
+/** a subject that still has only आकारिक / संकलित totals (made before the सर्वंकष format) */
+function isTotalsSubject(sub) {
+  const ids = sub.components.map((c) => c.id).join(",");
+  return ["ak,sa", "ak,sw,so", "ak,so,sw", "ak"].includes(ids);
+}
+/** the same subject in the सर्वंकष format, with the same आकारिक and संकलित maximum marks */
+function toToolsComponents(sub, lang = "mr") {
+  const ak = sub.components.filter((c) => partGroup(c) === "ak").reduce((a, c) => a + (+c.max || 0), 0);
+  const sa = sub.components.filter((c) => partGroup(c) === "sa").reduce((a, c) => a + (+c.max || 0), 0);
+  return isCoSubjectName(sub.name) || sub.kind === "co" ? toolComponents(sub.name, ak + sa || 100, lang) : subjectComponents(sub.name, "tools", ak, sa, lang);
+}
+/** marks already typed for some of these parts of a subject? */
+function hasMarksFor(cls, sub, comps) {
+  const ids = new Set(comps.map((c) => c.id));
+  for (const m of Object.values(cls.marks || {})) {
+    for (const k of Object.keys(m || {})) {
+      const [, sid, cid] = k.split(":");
+      if (sid === sub.id && ids.has(cid)) return true;
+    }
+  }
+  return false;
 }
 /** parts of a subject for a mode: tools | aksa | split | ak */
 function subjectComponents(name, mode, ak, sa, lang = "mr") {
@@ -269,6 +290,11 @@ function normalizeClass(c, lang = "mr") {
       for (const [k, v] of Object.entries(m)) out[k.includes(":") ? k : `${t1}:${k}:${cls.subjects.find((s) => s.id === k)?.components[0].id || "m"}`] = v;
       cls.marks[sid] = out;
     }
+  }
+  // the सर्वंकष format for every subject: subjects with only totals and no marks yet change by themselves;
+  // a subject that already has total marks keeps them until the teacher changes it (class settings)
+  for (const sub of cls.subjects) {
+    if (isTotalsSubject(sub) && !hasMarksFor(cls, sub, sub.components)) sub.components = toToolsComponents(sub, lang);
   }
   return cls;
 }
