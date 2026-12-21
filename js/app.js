@@ -129,6 +129,7 @@ const App = {
     if (acc) document.getElementById("acctBtn").innerHTML = `${Auth.avatar(acc)}<span class="acct-name">${esc(acc.name.split(" ")[0])}</span>`;
     GDrive.paint();
     document.body.classList.toggle("lang-mr", s.settings.lang === "mr");
+    Auth.applyTheme(s.settings.theme);
 
     const sel = document.getElementById("classSelect");
     sel.innerHTML =
@@ -150,6 +151,13 @@ const App = {
     }
     const views = { dashboard: viewDashboard, students: viewStudents, marks: viewMarks, ocr: viewOcr, results: viewResults, settings: viewSettings, import: viewImport, register: viewRegister, share: viewShare, me: viewMe };
     views[App.view](root, cls);
+    // a page that just opened slides in softly (not every small redraw)
+    if (App._lastView !== App.view) {
+      App._lastView = App.view;
+      root.classList.remove("view-enter");
+      void root.offsetWidth;
+      root.classList.add("view-enter");
+    }
   },
 };
 
@@ -356,29 +364,33 @@ function viewDashboard(root, cls) {
     const done2 = st.total > 0 && st.complete === st.total;
     const anyMarks = rows.some((r) => r.entered > 0);
     const tiles = [
-      { n: 1, href: "#students", icon: "👨‍🎓", label: t("home.step1"), done: done1 },
-      { n: 2, href: "#marks", icon: "✍️", label: t("home.step2"), done: done2 },
-      { n: 3, href: "#ocr", icon: "📷", label: t("home.step3"), done: done2 },
-      isClassTeacher(cls) ? { n: 4, href: "#results", icon: "🖨️", label: t("home.step4"), done: false } : { n: 4, href: "#share", icon: "📤", label: t("home.sendMarks"), done: false },
+      { n: 1, href: "#students", icon: "students", label: t("home.step1"), done: done1 },
+      { n: 2, href: "#marks", icon: "marks", label: t("home.step2"), done: done2 },
+      { n: 3, href: "#ocr", icon: "camera", label: t("home.step3"), done: done2 },
+      isClassTeacher(cls) ? { n: 4, href: "#results", icon: "print", label: t("home.step4"), done: false } : { n: 4, href: "#share", icon: "share", label: t("home.sendMarks"), done: false },
     ];
     const nextN = !done1 ? 1 : !anyMarks ? 2 : !done2 ? 2 : 4;
     stepsHtml = `<div class="home-steps">${tiles.map((x) => `
       <a href="${x.href}" class="home-step ${x.done ? "done" : ""} ${x.n === nextN ? "next" : ""}">
         <span class="hs-num">${x.done ? "✓" : fmt(x.n)}</span>
-        <span class="hs-icon">${x.icon}</span>
+        <span class="hs-icon c${x.n}">${icon(x.icon)}</span>
         <span class="hs-label">${esc(x.label)}</span>
         ${x.n === nextN ? `<span class="hs-tag">${esc(t("home.next"))} →</span>` : x.done ? `<span class="hs-tag ok">${esc(t("home.done"))}</span>` : ""}
       </a>`).join("")}</div>`;
   }
   root.innerHTML = `
-    <div class="page-head">
-      <div><h2>${esc(t("welcome"))} ${s.settings.teacherName ? esc(s.settings.teacherName) : ""}</h2>
-      ${cls ? `<p class="muted">${esc(classLabel(cls))} · ${esc(t("academicYear"))} ${fmt(s.settings.academicYear)}</p>` : ""}</div>
-      <div class="row gap wrap">
-        <button class="btn btn-ghost" id="dashHelp">❓ ${esc(t("help"))}</button>
-        <button class="btn btn-primary" data-add-class>＋ ${esc(t("addClass"))}</button>
+    <section class="dash-hero">
+      <div class="dh-text">
+        <p class="dh-hi">${esc(t(new Date().getHours() < 12 ? "dash.morning" : new Date().getHours() < 17 ? "dash.afternoon" : "dash.evening"))} 🙏</p>
+        <h2>${esc(s.settings.teacherName || t("welcome"))}</h2>
+        <p class="dh-sub">${cls ? `${esc(classLabel(cls))} · ` : ""}${esc(t("academicYear"))} ${fmt(s.settings.academicYear)}${s.settings.schoolName ? ` · ${esc(s.settings.schoolName)}` : ""}</p>
+        <div class="row gap wrap">
+          <button class="btn btn-primary" data-add-class>＋ ${esc(t("addClass"))}</button>
+          <button class="btn btn-ghost" id="dashHelp">❓ ${esc(t("help"))}</button>
+        </div>
       </div>
-    </div>
+      <div class="dh-art" aria-hidden="true">${ART.school(t("auth.schoolSign"))}</div>
+    </section>
     ${roleAskHtml(cls)}
     ${cls ? meCardHtml() + stepsHtml + statsHtml : (s.register || []).length ? `<div class="card empty big">👩‍🏫<p>${esc(t("me.intro"))}</p><a class="btn btn-primary btn-lg" href="#me">${esc(t("me.title"))}</a></div>` : noClassHtml()}
     ${(s.register || []).length ? `<a class="card reg-link" href="#register">📋 <b>${esc(t("reg.title"))}</b> · ${esc(t("reg.count", { n: fmt(s.register.length), c: fmt(Register.classes().length) }))} →</a>` : ""}
@@ -1399,12 +1411,22 @@ function viewSettings(root) {
       </section>
 
       <section class="card">
+        <h3>🎨 ${esc(t("theme.title"))}</h3>
+        <p class="muted small">${esc(t("theme.help"))}</p>
+        <div class="theme-grid">${THEMES.map((th) => `
+          <button class="theme-sw ${(s.theme || "blue") === th.id ? "on" : ""}" data-theme-pick="${th.id}" aria-pressed="${(s.theme || "blue") === th.id}">
+            <span class="sw-dot th-${th.id}"><span></span></span><b>${esc(t("theme." + th.id))}</b></button>`).join("")}</div>
+      </section>
+
+      <section class="card">
         <h3>${esc(t("backup"))}</h3>
         <p class="muted small">🔒 ${esc(t(Auth.current?.google ? "g.dataNote" : "dataNote"))}</p>
         <div class="row gap wrap">
           <button class="btn btn-primary" id="backup">💾 ${esc(t("backupDownload"))}</button>
           <button class="btn btn-ghost" id="restore">♻️ ${esc(t("backupRestore"))}</button>
+          ${Auth.current?.google && GDrive.available() ? `<button class="btn btn-ghost" id="driveBackups">☁️ ${esc(t("g.backupsTitle"))}</button>` : ""}
         </div>
+        ${Auth.current?.google && GDrive.available() ? `<p class="muted small">🗓️ ${esc(t("g.autoBackupNote"))}</p>` : ""}
         <hr />
         <button class="btn btn-danger-ghost" id="reset">⚠️ ${esc(t("resetAll"))}</button>
       </section>
@@ -1461,6 +1483,13 @@ function viewSettings(root) {
     const d = new Date().toISOString().slice(0, 10);
     UI.download(`school-result-backup-${d}.json`, JSON.stringify(App.state, null, 2), "application/json");
   });
+  root.querySelector("#driveBackups")?.addEventListener("click", () => GDrive.openBackups());
+  root.querySelectorAll("[data-theme-pick]").forEach((b) => b.addEventListener("click", () => {
+    s.theme = b.dataset.themePick;
+    App.save();
+    App.render();
+    UI.toast(t("theme.saved"));
+  }));
   root.querySelector("#restore").addEventListener("click", () =>
     UI.pickFile(".json,application/json", async (f) => {
       try {

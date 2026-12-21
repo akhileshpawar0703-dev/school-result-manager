@@ -21,6 +21,10 @@ const GDrive = {
   again: false,
   _timer: null,
   _gis: null,
+  _armed: false,
+  _connecting: false,
+  _fails: 0,
+  _nextTry: 0,
 
   /** Google login is offered in the web app when a client ID is set. Android's in-app web view cannot show Google's sign-in page. */
   available() {
@@ -51,7 +55,7 @@ const GDrive = {
 
   /** Open Google's window (call it straight from a tap). Resolves with the Google user {sub, name, email, picture}. */
   signIn({ hint, prompt = "" } = {}) {
-    return new Promise((resolve, reject) => {
+    const p = new Promise((resolve, reject) => {
       if (!GDrive.ready()) return reject(Object.assign(new Error("offline"), { kind: "offline" }));
       const client = google.accounts.oauth2.initTokenClient({
         client_id: SRM_CONFIG.googleClientId,
@@ -73,6 +77,52 @@ const GDrive = {
       });
       client.requestAccessToken();
     });
+    GDrive._connecting = true;
+    const done = () => { GDrive._connecting = false; };
+    p.then(done, done);
+    return p;
+  },
+
+  /* ---------- staying connected without any button ----------
+     Google gives the app a key for one hour, and browsers let Google's window open only from a tap.
+     So when the key is missing or about to run out, the next tap anywhere in the app quietly gets a new one
+     (Google's window opens and closes by itself for a teacher who already allowed the app). */
+  needsKey() {
+    return !GDrive.token || Date.now() > GDrive.exp - 5 * 60000;
+  },
+  arm() {
+    if (GDrive._armed || !GDrive.account() || !GDrive.available()) return;
+    GDrive._armed = true;
+    document.addEventListener("pointerdown", GDrive.onTouch, true);
+  },
+  disarm() {
+    GDrive._armed = false;
+    document.removeEventListener("pointerdown", GDrive.onTouch, true);
+  },
+  onTouch(e) {
+    if (!GDrive.account() || !GDrive.needsKey()) return GDrive.disarm();
+    // not while typing in a box, and the status button does it itself
+    if (e.target?.closest?.('input:not([type=checkbox]):not([type=radio]), textarea, select, #syncChip, .modal-backdrop')) return;
+    if (GDrive._connecting || Date.now() < GDrive._nextTry || !GDrive.ready() || !navigator.onLine) return;
+    GDrive.disarm();
+    GDrive.quietConnect();
+  },
+  quietConnect() {
+    const acc = GDrive.account();
+    if (!acc) return;
+    if (GDrive.status !== "ok") GDrive.setStatus("saving");
+    GDrive.signIn({ hint: acc.google.email })
+      .then((u) => {
+        if (u.sub !== acc.google.sub) { GDrive.token = null; GDrive.setStatus("reconnect"); return; }
+        GDrive._fails = 0;
+        GDrive.sync();
+      })
+      .catch(() => {
+        GDrive._fails++;
+        GDrive._nextTry = Date.now() + Math.min(10, 2 * GDrive._fails) * 60000; // try again a little later
+        if (GDrive._fails < 4) GDrive.arm();
+        GDrive.setStatus(navigator.onLine ? "reconnect" : "offline");
+      });
   },
 
   errText(e) {
@@ -148,9 +198,89 @@ const GDrive = {
   /** keep the copy that was not chosen, as a dated backup file in the same Drive folder */
   async backup(state) {
     const d = new Date();
-    const name = `school-result-backup-${d.toISOString().slice(0, 10)}-${String(d.getHours()).padStart(2, "0")}${String(d.getMinutes()).padStart(2, "0")}.json`;
+    const name = `school-result-backup-${GDrive.day(d)}-${String(d.getHours()).padStart(2, "0")}${String(d.getMinutes()).padStart(2, "0")}.json`;
     await GDrive.multipart(`${GAPI}/upload/drive/v3/files?uploadType=multipart&fields=id`, "POST",
-      { name, mimeType: "application/json", parents: [await GDrive.folderId()] }, JSON.stringify(state));
+      { name, mimeType: "application/json", parents: [await GDrive.folderId()], appProperties: { srmKind: "backup" } }, JSON.stringify(state));
+  },
+  day(d = new Date()) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  },
+  /** one copy a day in the Drive folder (the newest 10 days are kept) – nothing to press */
+  async dailyBackup() {
+    const acc = GDrive.account();
+    if (!acc || GDrive.isEmpty(App.state)) return;
+    const day = GDrive.day();
+    const key = `srm_daily:${acc.id}`;
+    if (localStorage.getItem(key) === day) return;
+    const q = (k, v) => GDrive.qs(`appProperties has { key='${k}' and value='${v}' } and trashed=false`);
+    const today = await GDrive.api(`${GAPI}/drive/v3/files?q=${q("srmDaily", day)}&fields=files(id)&spaces=drive`);
+    if (!today.files?.length) {
+      await GDrive.multipart(`${GAPI}/upload/drive/v3/files?uploadType=multipart&fields=id`, "POST",
+        { name: `school-result-backup-${day}.json`, mimeType: "application/json", parents: [await GDrive.folderId()], appProperties: { srmKind: "daily", srmDaily: day } },
+        JSON.stringify(App.state));
+    }
+    localStorage.setItem(key, day);
+    const all = await GDrive.api(`${GAPI}/drive/v3/files?q=${q("srmKind", "daily")}&fields=files(id,appProperties)&spaces=drive&pageSize=100`);
+    const old = (all.files || []).sort((a, b) => String(b.appProperties?.srmDaily).localeCompare(String(a.appProperties?.srmDaily))).slice(10);
+    for (const f of old) await GDrive.api(`${GAPI}/drive/v3/files/${f.id}`, { method: "DELETE" }).catch(() => {});
+  },
+  /** backups in Drive, newest first: [{id, name, modifiedTime, kind}] */
+  async listBackups() {
+    const out = [];
+    for (const kind of ["daily", "backup"]) {
+      const q = GDrive.qs(`appProperties has { key='srmKind' and value='${kind}' } and trashed=false`);
+      const r = await GDrive.api(`${GAPI}/drive/v3/files?q=${q}&fields=files(id,name,modifiedTime)&spaces=drive&pageSize=100`);
+      for (const f of r.files || []) out.push({ ...f, kind });
+    }
+    return out.sort((a, b) => String(b.modifiedTime).localeCompare(String(a.modifiedTime)));
+  },
+  /** Settings → backups kept in Google Drive: open one */
+  async openBackups() {
+    if (!GDrive.account()) return;
+    if (GDrive.needsKey()) return GDrive.reconnect();
+    let list;
+    try {
+      list = await GDrive.listBackups();
+    } catch (e) {
+      return UI.toast(GDrive.errText(e), "err");
+    }
+    const lang = currentLang() === "mr" ? "mr-IN" : "en-IN";
+    const when = (f) => new Date(f.modifiedTime).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" });
+    const m = UI.modal({
+      title: t("g.backupsTitle"),
+      body: `<p class="muted">${esc(t("g.backupsHelp"))}</p>
+        ${list.length ? `<ul class="bk-list">${list.map((f) => `<li><span class="bk-ic">${f.kind === "daily" ? "🗓️" : "🗂️"}</span>
+          <div><b>${esc(when(f))}</b><small>${esc(f.kind === "daily" ? t("g.dailyCopy") : t("g.otherCopy"))}</small></div>
+          <button class="btn btn-ghost btn-sm" data-bk="${esc(f.id)}">♻️ ${esc(t("g.useCopy"))}</button></li>`).join("")}</ul>`
+          : `<p class="empty">${esc(t("g.noBackups"))}</p>`}`,
+    });
+    m.querySelectorAll("[data-bk]").forEach((b) => b.addEventListener("click", async () => {
+      b.disabled = true;
+      try {
+        const data = await GDrive.download(b.dataset.bk);
+        if (!data || !Array.isArray(data.classes)) throw new Error("bad");
+        m.remove();
+        UI.modal({
+          title: t("g.useCopy"),
+          body: `<p>${esc(t("g.useCopyAsk", { s: GDrive.summary(data, data.updatedAt) }))}</p>`,
+          actions: [
+            { label: t("cancel"), cls: "btn-ghost" },
+            {
+              label: "♻️ " + t("g.useCopy"), cls: "btn-primary", onClick: async () => {
+                await GDrive.backup(App.state).catch(() => {}); // today's data is kept too
+                App.state = Store.normalize(data);
+                App.save();
+                App.render();
+                UI.toast(t("restored"));
+              },
+            },
+          ],
+        });
+      } catch (e) {
+        b.disabled = false;
+        UI.toast(GDrive.errText(e), "err");
+      }
+    }));
   },
   /** read the teacher's data from Drive: {state, stamp} or null */
   async pull() {
@@ -202,7 +332,7 @@ const GDrive = {
     const acc = GDrive.account();
     if (!acc) return;
     clearTimeout(GDrive._timer);
-    if (!GDrive.token || Date.now() > GDrive.exp) return GDrive.setStatus("reconnect");
+    if (!GDrive.token || Date.now() > GDrive.exp) { GDrive.arm(); return GDrive.setStatus("reconnect"); }
     if (!navigator.onLine) return GDrive.setStatus("offline");
     if (GDrive.busy) { GDrive.again = true; return; }
     GDrive.busy = true;
@@ -249,9 +379,11 @@ const GDrive = {
       }
       if ((App.state.updatedAt || 0) === (Auth.account(acc.id).google.base || 0)) GDrive.setManual(false);
       GDrive.setStatus("ok");
+      GDrive.dailyBackup().catch((e) => console.warn("daily backup", e));
       if (typeof SchoolSync !== "undefined") SchoolSync.run({ force: again }); // marks to / from the other teachers of the school
     } catch (e) {
       console.warn("Drive sync", e);
+      if (e.code === 401) GDrive.arm();
       GDrive.setStatus(e.code === 401 ? "reconnect" : navigator.onLine ? "error" : "offline");
     } finally {
       GDrive.busy = false;
@@ -336,16 +468,20 @@ const GDrive = {
       GDrive.load().then((ok) => UI.toast(ok ? t("g.tapAgain") : t("g.errOffline"), ok ? "ok" : "err"));
       return;
     }
-    GDrive.signIn({})
-      .then((u) => {
-        const other = Auth.db().accounts.find((a) => a.google?.sub === u.sub && a.id !== acc.id);
-        if (other) { GDrive.token = null; return UI.toast(t("g.usedElsewhere", { name: other.name }), "err"); }
-        Auth.update(acc.id, { google: { sub: u.sub, email: u.email, picture: u.picture || "", base: 0 } });
-        UI.toast(t("g.linked"));
-        App.render();
-        GDrive.sync();
-      })
+    GDrive.signIn({ hint: acc.email || undefined })
+      .then((u) => GDrive.linkUser(u))
       .catch((e) => UI.toast(GDrive.errText(e), "err"));
+  },
+  /** this Google user now keeps the signed-in teacher's data (data already in that Drive comes down) */
+  linkUser(u) {
+    const acc = Auth.current;
+    if (!acc) return;
+    const other = Auth.db().accounts.find((a) => a.google?.sub === u.sub && a.id !== acc.id);
+    if (other) { GDrive.token = null; return UI.toast(t("g.usedElsewhere", { name: other.name }), "err"); }
+    Auth.update(acc.id, { email: u.email || acc.email || "", google: { sub: u.sub, email: u.email, picture: u.picture || "", base: 0 } });
+    UI.toast(t("g.linked"));
+    App.render();
+    GDrive.sync();
   },
 
   /** small status button in the top bar */
@@ -355,11 +491,14 @@ const GDrive = {
     const acc = GDrive.account();
     el.hidden = !acc;
     if (!acc) return;
-    const s = GDrive.status === "off" ? "reconnect" : GDrive.status;
+    let s = GDrive.status === "off" ? "reconnect" : GDrive.status;
+    // waiting for the next tap to renew Google's key by itself: nothing for the teacher to do
+    const auto = s === "reconnect" && GDrive._armed && GDrive._fails === 0 && navigator.onLine;
+    if (auto) s = "pending";
     const time = GDrive.lastOk ? new Date(GDrive.lastOk).toLocaleTimeString(currentLang() === "mr" ? "mr-IN" : "en-IN", { hour: "2-digit", minute: "2-digit" }) : "";
     const map = {
       ok: ["✓", t("g.ok", { time })],
-      pending: ["•", t("g.saving")],
+      pending: ["•", auto ? t("g.autoConnect") : t("g.saving")],
       saving: ["⟳", t("g.saving")],
       reconnect: ["⚠", t("g.reconnect")],
       offline: ["✕", t("g.offline")],
@@ -384,10 +523,16 @@ const GDrive = {
     window.addEventListener("online", () => GDrive.account() && GDrive.sync());
     window.addEventListener("offline", () => GDrive.account() && GDrive.setStatus("offline"));
     if (typeof SchoolSync !== "undefined") SchoolSync.init();
+    // every minute: if the key is running out, the next tap renews it
+    clearInterval(GDrive._keyTick);
+    GDrive._keyTick = setInterval(() => { if (GDrive.account() && GDrive.needsKey()) GDrive.arm(); }, 60000);
     if (GDrive.account()) {
       GDrive.load();
       if (GDrive.token) GDrive.sync();
-      else GDrive.setStatus("reconnect");
+      else {
+        GDrive.arm();
+        GDrive.setStatus(GDrive._connecting ? "saving" : "reconnect");
+      }
     }
   },
 };

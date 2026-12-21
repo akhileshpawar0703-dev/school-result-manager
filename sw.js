@@ -1,8 +1,8 @@
 /* Service worker: lets the app open offline after the first visit */
-const CACHE = "srm-v11";
+const CACHE = "srm-v12";
 const SHELL = [
   "./", "index.html", "css/style.css", "manifest.webmanifest", "icons/icon.svg",
-  "js/i18n.js", "js/store.js", "js/config.js", "js/auth.js", "js/gdrive.js", "js/calc.js", "js/ui.js", "js/excel.js", "js/tableocr.js", "js/ocr.js", "js/native.js", "js/entry.js", "js/schoolimport.js", "js/translit.js", "js/register.js", "js/resultview.js", "js/xlformat.js", "js/share.js", "js/schoolsync.js", "js/me.js", "vendor/pdfjs/pdf.min.js", "vendor/pdfjs/pdf.worker.min.js", "models/digits-model.json", "models/digits-model-b.json", "js/print.js", "js/app.js",
+  "js/i18n.js", "js/store.js", "js/icons.js", "js/art.js", "js/config.js", "js/auth.js", "js/gdrive.js", "js/calc.js", "js/ui.js", "js/excel.js", "js/tableocr.js", "js/ocr.js", "js/native.js", "js/entry.js", "js/schoolimport.js", "js/translit.js", "js/register.js", "js/resultview.js", "js/xlformat.js", "js/share.js", "js/schoolsync.js", "js/me.js", "vendor/pdfjs/pdf.min.js", "vendor/pdfjs/pdf.worker.min.js", "models/digits-model.json", "models/digits-model-b.json", "js/print.js", "js/app.js",
 ];
 
 self.addEventListener("install", (e) => {

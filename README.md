@@ -79,7 +79,9 @@ No server of its own: data stays on the device, and – with Google login – in
 **Login – use it from anywhere** (Google login: web app, once a Google client ID is set)
 - The first screen has two big choices: **🆕 नवीन नोंदणी** (new registration) and **🔑 मी आधीच नोंदणी केली आहे**
   (already registered). Both open Google's sign-in.
-- New registration: name and school, then a 4-digit PIN for this device. If that Google account already has data,
+- New registration: *Register with Google* (name and school, then a 4-digit PIN for this device), or the form with
+  name, **e-mail (Gmail)**, school, date of birth and PIN. With "also save in this Gmail's Google Drive" ticked,
+  Google's window opens from the same tap and the data goes to Drive. If that Google account already has data,
   the app says so and opens it.
 - Already registered, on any phone or computer: sign in with the same Google account and all classes, students and
   marks come down from Drive. If that Google account has no data yet, the app offers *another Google account* or
@@ -91,7 +93,12 @@ No server of its own: data stays on the device, and – with Google login – in
 - Without Google login (no client ID, or the Android app): *already registered* explains how to bring the data with a
   backup file (Settings → Download Backup on the old device → open it here); the Android app shows the website address.
 - A 4-digit PIN for quick opening on each device; it works without internet, and changes go to Drive when online
-  (☁️ status button in the top bar: ✓ saved / Connect / Offline).
+  (☁️ status in the top bar: ✓ saved / • / Offline).
+- **Nothing to press to stay in step**: Google gives a key for one hour and browsers let Google's window open only
+  from a tap, so when the key is missing or about to run out, the next tap anywhere in the app renews it
+  (the window opens and closes by itself). Every change is saved on the device at once and in Drive a few seconds later.
+- **Daily backup**: one copy a day in the Drive folder (the last 10 days are kept), plus a copy whenever two devices
+  differed. *Settings → Backups in Google Drive* lists them; *Use this copy* goes back to one (today's data is kept first).
 - Changed by hand on two devices at once → the teacher chooses which copy to keep; the other is kept as a backup file
   in Drive. Marks that came in by themselves from subject teachers never cause this question (they are brought in again).
 - Existing PIN accounts: *My account → Save in Google Drive*. Forgot PIN → sign in with Google again.
@@ -111,6 +118,13 @@ No server of its own: data stays on the device, and – with Google login – in
   A file from a school with a different UDISE is not mixed in. Nothing changes while the teacher is typing.
 - The connected files are saved with the class teacher's data, so their other devices get the marks too.
 - Sending files by WhatsApp / e-mail still works as before (no Google needed).
+
+**Look and feel**
+- Animated login page: an original drawing of a school (children walking in, waving flag, swaying trees, drifting
+  clouds), floating school icons in the background, cards and buttons that slide in. Stands still when the phone asks
+  for less motion.
+- A welcome banner with the school picture on the home page, coloured line icons (Lucide) in the menu and home page.
+- **Colours** (Settings → रंगसंगती): blue, green, purple, saffron, maroon – also used on the login page.
 
 **Class teacher and subject teachers – no settings needed**
 - After uploading the school list, one simple screen **"My classes & subjects"**: tap the class you are
@@ -264,7 +278,9 @@ js/resultview.js    full result (2 rows per student), mark lists, Excel/PDF expo
 js/share.js         sharing class files / marks / patterns between teachers
 js/me.js            "My classes & subjects" screen and the one-line role question
 js/auth.js          welcome, sign-up, PIN sign-in, forgot PIN, accounts per teacher
-js/gdrive.js        Google sign-in and saving to / reading from the teacher's Google Drive
+js/gdrive.js        Google sign-in and saving to / reading from the teacher's Google Drive; daily backups
+js/art.js           the school drawing and floating background of the login page
+js/icons.js         line icons (Lucide, ISC licence)
 js/schoolsync.js    subject teachers' marks → class teacher's result through shared Drive files (Picker once)
 js/xlformat.js      Excel files in the school formats (ExcelJS: borders, colours, rotated headings, formulas)
 js/config.js        Google client ID, API key (empty = no Google login)

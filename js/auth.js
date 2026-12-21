@@ -4,6 +4,14 @@
 
 const AUTH_KEY = "srm_accounts_v1";
 const SESSION_KEY = "srm_session";
+/* colour themes (Settings → रंगसंगती); the CSS has the shades of each */
+const THEMES = [
+  { id: "blue", color: "#1e3a8a" },
+  { id: "teal", color: "#0f5e59" },
+  { id: "purple", color: "#4c1d95" },
+  { id: "saffron", color: "#9a3412" },
+  { id: "maroon", color: "#881337" },
+];
 const AVATAR_COLORS = ["#1d4ed8", "#15803d", "#b45309", "#7c3aed", "#be185d", "#0e7490", "#b91c1c", "#4d7c0f"];
 
 /* ---------- SHA-256 (small, dependency-free, works offline and on file://) ---------- */
@@ -198,6 +206,7 @@ const Auth = {
     if (settings.teacherName && settings.teacherName.trim() && settings.teacherName.trim() !== a.name) { a.name = settings.teacherName.trim(); changed = true; }
     if ((settings.schoolName || "") !== (a.school || "")) { a.school = settings.schoolName || ""; changed = true; }
     if (settings.lang && settings.lang !== d.lang) { d.lang = settings.lang; Auth._lang = settings.lang; changed = true; }
+    if (settings.theme && settings.theme !== d.theme) { d.theme = settings.theme; changed = true; }
     if (changed) { Auth.saveDb(d); Auth.current = a; }
   },
 
@@ -231,8 +240,16 @@ const Auth = {
     else if (u.screen === "gnone" && u.pending) card = Auth.gnoneHtml();
     else if (u.screen === "restore") card = Auth.restoreHtml();
     else { Auth.ui.screen = "pick"; return Auth.render(); }
+    // animate only when a new screen opens (not when the language changes or a PIN was wrong)
+    const key = u.screen + ":" + (u.id || "");
+    const enter = Auth._shown !== key;
+    const first = !Auth._shown;
+    Auth._shown = key;
+    Auth.applyTheme();
+    const g = GDrive.available();
     root.innerHTML = `
-      <div class="auth-wrap">
+      <div class="auth-wrap ${enter ? "enter" : ""} ${first ? "first" : ""}" data-screen="${u.screen}">
+        <div class="auth-bg" aria-hidden="true">${ART.floaters()}</div>
         <div class="auth-top">
           <div class="auth-brand"><img src="icons/icon.svg" alt="" /><span>${esc(t("appName"))}</span></div>
           <div class="lang-toggle" role="group" aria-label="Language">
@@ -240,8 +257,24 @@ const Auth = {
             <button data-alang="mr" class="${lang === "mr" ? "active" : ""}">मराठी</button>
           </div>
         </div>
-        <div class="auth-card ${u.screen === "pick" ? "wide" : ""}" data-screen="${u.screen}">${card}</div>
-        <p class="auth-foot">🔒 ${esc(t(GDrive.available() ? "auth.privateG" : "auth.private"))}</p>
+        <div class="auth-main">
+          <section class="auth-hero">
+            <div class="hero-art">${ART.school(t("auth.schoolSign"))}</div>
+            <div class="hero-text">
+              <h1 class="hero-title">${esc(t("appName"))}</h1>
+              <p class="hero-sub">${esc(t("auth.tagline"))}</p>
+              <ul class="hero-points">
+                <li><span class="hp-ic c1">${icon("students")}</span>${esc(t("auth.p1"))}</li>
+                <li><span class="hp-ic c2">${icon("notebook")}</span>${esc(t("auth.p2"))}</li>
+                <li><span class="hp-ic c3">${icon("camera")}</span>${esc(t("auth.p3"))}</li>
+                <li><span class="hp-ic c4">${icon(g ? "cloud" : "shield")}</span>${esc(t(g ? "auth.p4g" : "auth.p4"))}</li>
+                <li><span class="hp-ic c5">${icon("print")}</span>${esc(t("auth.p5"))}</li>
+              </ul>
+            </div>
+          </section>
+          <div class="auth-card ${u.screen === "pick" ? "wide" : ""}" data-screen="${u.screen}">${card}</div>
+        </div>
+        <p class="auth-foot">🔒 ${esc(t(g ? "auth.privateG" : "auth.private"))}</p>
       </div>`;
     root.querySelectorAll("[data-alang]").forEach((b) => b.addEventListener("click", () => {
       Auth.keepForm();
@@ -258,13 +291,9 @@ const Auth = {
     const lang = Auth.lang();
     const g = GDrive.available();
     return `
-      <img src="icons/icon.svg" alt="" class="auth-logo" />
-      <h1 class="auth-title">शाळा निकाल व्यवस्थापक</h1>
-      <p class="auth-sub">School Result Manager</p>
-      <p class="muted center">${esc(t("auth.tagline"))}</p>
-      <div class="auth-feats">
-        <span>📋<b>${esc(t("auth.f1"))}</b></span><span>✍️<b>${esc(t("auth.f2"))}</b></span>
-        <span>📷<b>${esc(t("auth.f3"))}</b></span><span>📊<b>${esc(t("auth.f4"))}</b></span>
+      <div class="welcome-head">
+        <img src="icons/icon.svg" alt="" class="auth-logo" />
+        <div><h2 class="auth-h">${esc(t("auth.hi"))}</h2><p class="muted">${esc(t("auth.hiSub"))}</p></div>
       </div>
       <p class="auth-label">${esc(t("auth.chooseLang"))} / Choose language</p>
       <div class="auth-langs">
@@ -273,13 +302,20 @@ const Auth = {
       </div>
       ${oldNote}
       <div class="auth-choices">
-        <button class="auth-choice new ${g ? "g-need" : ""}" id="auNewReg"><span class="ac-ic">🆕</span><span class="ac-t"><b>${esc(t("auth.newReg"))}</b><small>${esc(t(g ? "auth.newRegG" : "auth.newRegHelp"))}</small></span><span class="ac-go">›</span></button>
-        <button class="auth-choice have ${g ? "g-need" : ""}" id="auHaveReg"><span class="ac-ic">🔑</span><span class="ac-t"><b>${esc(t("auth.haveReg"))}</b><small>${esc(t(g ? "auth.haveRegG" : "auth.haveRegHelp"))}</small></span><span class="ac-go">›</span></button>
+        <button class="auth-choice new ${g ? "g-need" : ""}" id="auNewReg"><span class="ac-ic">${icon("userPlus")}</span><span class="ac-t"><b>${esc(t("auth.newReg"))}</b><small>${esc(t(g ? "auth.newRegG" : "auth.newRegHelp"))}</small></span><span class="ac-go">›</span></button>
+        <button class="auth-choice have ${g ? "g-need" : ""}" id="auHaveReg"><span class="ac-ic">${icon("key")}</span><span class="ac-t"><b>${esc(t("auth.haveReg"))}</b><small>${esc(t(g ? "auth.haveRegG" : "auth.haveRegHelp"))}</small></span><span class="ac-go">›</span></button>
       </div>
       ${g ? `<p class="muted small center g-help">☁️ ${esc(t("g.withGoogle"))}</p>` : ""}
       <p class="auth-err" id="auErr" role="alert">${esc(Auth.ui.msg)}</p>
-      ${g ? `<button class="link-btn" id="auStart">🔢 ${esc(t("auth.startPin"))}</button>` : ""}
       ${Auth.accounts().length ? `<button class="link-btn" id="auBack">← ${esc(t("auth.haveAcc"))}</button>` : ""}`;
+  },
+
+  /** colours chosen in Settings (also used on this login page) */
+  applyTheme(theme) {
+    const th = theme || App.state?.settings?.theme || Auth.db().theme || "blue";
+    document.documentElement.dataset.theme = th;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = (THEMES.find((x) => x.id === th) || THEMES[0]).color;
   },
 
   /** "I have already registered" when Google login cannot be used here: open a backup file */
@@ -335,11 +371,16 @@ const Auth = {
     const name = f.name ?? old?.settings?.teacherName ?? "";
     const school = f.school ?? old?.settings?.schoolName ?? src?.school ?? "";
     const today = new Date().toISOString().slice(0, 10);
+    const g = GDrive.available();
     return `
       <h2 class="auth-h">👩‍🏫 ${esc(t("auth.signupTitle"))}</h2>
-      <p class="muted center">${esc(t("auth.signupHelp"))}</p>
+      <p class="muted center">${esc(t(g ? "auth.signupHelpG" : "auth.signupHelp"))}</p>
       ${Auth.ui.restore ? `<div class="note ok">📁 ${esc(t("auth.backupFound", { c: fmt((old.classes || []).length), n: fmt((old.classes || []).reduce((a, c) => a + (c.students || []).length, 0)) }))}</div>` : ""}
+      ${g && !Auth.ui.restore ? `
+        <button class="btn btn-google btn-lg btn-block g-big" id="auGoogleReg"><span class="g-ic">${Auth.gIcon()}</span>${esc(t("auth.withGoogle"))}</button>
+        <div class="or-line"><span>${esc(t("auth.orEmail"))}</span></div>` : ""}
       <div class="form-row"><label for="auName">${esc(t("auth.name"))} *</label><input id="auName" class="input-lg" autocomplete="name" value="${esc(name)}" /></div>
+      <div class="form-row"><label for="auEmail">${esc(t("auth.email"))} *</label><input id="auEmail" class="input-lg" type="email" inputmode="email" autocomplete="email" placeholder="name@gmail.com" value="${esc(f.email ?? old?.settings?.email ?? "")}" /></div>
       <div class="form-row"><label for="auSchool">${esc(t("auth.school"))}</label><input id="auSchool" class="input-lg" value="${esc(school)}" /></div>
       <div class="form-row"><label for="auDob">${esc(t("auth.dob"))} *</label><input id="auDob" class="input-lg" type="date" max="${today}" value="${esc(f.dob || "")}" />
         <small class="muted">${esc(t("auth.dobHelp"))}</small></div>
@@ -350,6 +391,7 @@ const Auth = {
       <label class="check"><input type="checkbox" id="auShow" /> ${esc(t("auth.showPin"))}</label>
       ${src ? `<label class="check"><input type="checkbox" id="auReg" ${f.reg === false ? "" : "checked"} /> ${esc(t("auth.useReg", { n: fmt(src.n) }))}</label>` : ""}
       <label class="check"><input type="checkbox" id="auRemember" ${f.remember ? "checked" : ""} /> ${esc(t("auth.remember"))}</label>
+      ${g ? `<label class="check g-check"><input type="checkbox" id="auLinkG" ${f.linkG === false ? "" : "checked"} /> ☁️ ${esc(t("auth.linkG"))}</label>` : ""}
       <p class="auth-err" id="auErr" role="alert">${esc(Auth.ui.msg)}</p>
       <button class="btn btn-primary btn-lg btn-block" id="auCreate">✔ ${esc(t("auth.create"))}</button>
       <button class="link-btn" id="${Auth.ui.restore ? "auHome" : "auBack"}">← ${esc(Auth.accounts().length && !Auth.ui.restore ? t("auth.haveAcc") : t("back"))}</button>`;
@@ -457,8 +499,8 @@ const Auth = {
     }
     if (Auth.ui.screen !== "signup" || !v("auName")) return;
     Auth.ui.form = {
-      name: v("auName").value, school: v("auSchool").value, dob: v("auDob").value,
-      pin: v("auPin").value, pin2: v("auPin2").value,
+      name: v("auName").value, email: v("auEmail")?.value, school: v("auSchool").value, dob: v("auDob").value,
+      pin: v("auPin").value, pin2: v("auPin2").value, linkG: v("auLinkG") ? v("auLinkG").checked : undefined,
       reg: v("auReg") ? v("auReg").checked : undefined, remember: v("auRemember").checked,
     };
   },
@@ -484,12 +526,8 @@ const Auth = {
     root.querySelectorAll("[data-alang2]").forEach((b) => b.addEventListener("click", () => { Auth.setLang(b.dataset.alang2); Auth.render(); }));
     $("auStart")?.addEventListener("click", () => { Auth.ui.form = null; Auth.ui.restore = null; Auth.show("signup"); });
     $("auNew")?.addEventListener("click", () => { Auth.ui.form = null; Auth.show("welcome"); });
-    $("auNewReg")?.addEventListener("click", () => {
-      Auth.ui.form = null;
-      Auth.ui.restore = null;
-      if (GDrive.available()) Auth.googleLogin("new");
-      else Auth.show("signup");
-    });
+    $("auNewReg")?.addEventListener("click", () => { Auth.ui.form = null; Auth.ui.restore = null; Auth.show("signup"); });
+    $("auGoogleReg")?.addEventListener("click", () => { Auth.keepForm(); Auth.googleLogin("new"); });
     $("auHaveReg")?.addEventListener("click", () => (GDrive.available() ? Auth.googleLogin("login") : Auth.show("restore")));
     $("auHome")?.addEventListener("click", () => { Auth.ui.restore = null; Auth.ui.form = null; Auth.show("welcome"); });
     $("auRestoreFile")?.addEventListener("change", (e) => e.target.files[0] && Auth.openBackup(e.target.files[0]));
@@ -613,10 +651,12 @@ const Auth = {
   create() {
     const v = (id) => document.getElementById(id);
     const name = v("auName").value.trim().replace(/\s+/g, " ");
+    const email = (v("auEmail")?.value || "").trim().toLowerCase();
     const school = v("auSchool").value.trim();
     const dob = v("auDob").value;
     const p1 = v("auPin").value, p2 = v("auPin2").value;
     if (name.length < 2) return Auth.err(t("auth.errName"), "auName");
+    if (v("auEmail") && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return Auth.err(t("auth.errEmail"), "auEmail");
     if (!dob) return Auth.err(t("auth.errDob"), "auDob");
     if (!/^\d{4}$/.test(p1)) return Auth.err(t("auth.errPin"), "auPin");
     if (p1 !== p2) return Auth.err(t("auth.errPin2"), "auPin2");
@@ -625,8 +665,11 @@ const Auth = {
     const first = !d.accounts.length;
     const id = "u" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     const salt = Auth.salt();
+    // "save in Google Drive": Google's window must open straight from this tap
+    const linkG = !!v("auLinkG")?.checked && GDrive.available() && GDrive.ready() && navigator.onLine;
+    const gWait = linkG ? GDrive.signIn({ hint: email }) : null;
     const acc = {
-      id, name, school,
+      id, name, school, email,
       pin: Auth.hash(p1, salt), dob: Auth.hash(dob, salt), salt,
       color: AVATAR_COLORS[d.accounts.length % AVATAR_COLORS.length],
       created: Date.now(), last: Date.now(), fails: 0, lockUntil: 0,
@@ -639,6 +682,7 @@ const Auth = {
     if (restored) st.updatedAt = Date.now();
     st.settings.lang = Auth.lang();
     st.settings.teacherName = name;
+    if (email) st.settings.email = email;
     if (school) st.settings.schoolName = school;
     st.settings.signupDone = true;
     const src = v("auReg")?.checked ? Auth.registerSource() : null;
@@ -662,6 +706,13 @@ const Auth = {
     Auth.ui.restore = null;
     Auth.enter(acc, true);
     setTimeout(() => UI.toast(t("auth.created", { name })), 300);
+    if (gWait) gWait.then((u) => GDrive.linkUser(u)).catch((e) => { GDrive.setStatus("reconnect"); UI.toast(GDrive.errText(e) + " " + t("g.linkLater"), "err"); });
+    else if (v("auLinkG")?.checked && GDrive.available()) setTimeout(() => UI.toast(t("g.linkLater"), "err"), 600);
+  },
+
+  /** a small neutral "Google account" picture for the buttons */
+  gIcon() {
+    return `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#fff" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="9.5" r="3.4" fill="currentColor"/><path d="M5.6 18.6c1.3-2.6 3.7-4 6.4-4s5.1 1.4 6.4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`;
   },
 
   /* ---------- Google ---------- */
@@ -758,6 +809,7 @@ const Auth = {
       id, name: u.name || u.email, school: "", pin: Auth.hash(p1, salt), dob: "", salt,
       color: AVATAR_COLORS[d.accounts.length % AVATAR_COLORS.length],
       created: Date.now(), last: Date.now(), fails: 0, lockUntil: 0,
+      email: u.email || "",
       google: { sub: u.sub, email: u.email || "", picture: u.picture || "", base: 0 },
       ...(temp ? { temp: true } : {}),
     };
@@ -772,6 +824,7 @@ const Auth = {
       st = old ? Store.normalize(old) : defaultState();
       st.settings.lang = Auth.lang();
       if (nameIn) st.settings.teacherName = nameIn;
+      if (!st.settings.email) st.settings.email = u.email || "";
       if (schoolIn) st.settings.schoolName = schoolIn;
       if (!st.settings.teacherName) st.settings.teacherName = acc.name;
       st.settings.signupDone = true;
@@ -802,9 +855,9 @@ const Auth = {
       title: t("auth.account"),
       body: `
         <div class="acct-head">${Auth.avatar(a, "lg")}<div><b>${esc(a.name)}</b><div class="muted">${esc(a.school || "")}</div>
-          ${a.google ? `<div class="g-line">☁️ ${esc(a.google.email)}</div>` : ""}</div></div>
+          ${a.google ? `<div class="g-line">☁️ ${esc(a.google.email)}</div>` : a.email ? `<div class="g-line">✉️ ${esc(a.email)}</div>` : ""}</div></div>
         <div class="acct-actions">
-          ${a.google ? `<button class="btn btn-ghost btn-block" id="amSync">☁️ ${esc(t("g.syncNow"))}</button>`
+          ${a.google ? `<p class="note ok small">☁️ ${esc(t("g.autoNote"))}</p>`
             : GDrive.available() ? `<button class="btn btn-google btn-block" id="amLink" ${GDrive.ready() ? "" : "disabled"}><span class="g-mark">☁️</span>${esc(t("g.link"))}</button><p class="muted small center">${esc(t("g.linkHelp"))}</p>` : ""}
           <button class="btn btn-ghost btn-block" id="amEdit">✏️ ${esc(t("auth.editInfo"))}</button>
           <button class="btn btn-ghost btn-block" id="amPin">🔑 ${esc(t("auth.changePin"))}</button>
@@ -838,6 +891,7 @@ const Auth = {
       title: t("auth.editInfo"),
       body: `
         <div class="form-row"><label>${esc(t("auth.name"))}</label><input id="aeName" value="${esc(a.name)}" /></div>
+        ${a.google ? "" : `<div class="form-row"><label>${esc(t("auth.email"))}</label><input id="aeEmail" type="email" value="${esc(a.email || "")}" /></div>`}
         <div class="form-row"><label>${esc(t("auth.school"))}</label><input id="aeSchool" value="${esc(a.school || "")}" /></div>
         ${a.google ? "" : `<div class="form-row"><label>${esc(t("auth.dob"))}</label><input id="aeDob" type="date" max="${today}" />
           <small class="muted">${esc(t("auth.dobKeep"))}</small></div>`}`,
@@ -849,7 +903,9 @@ const Auth = {
             if (name.length < 2) { w.querySelector("#aeName").classList.add("invalid"); return false; }
             const school = w.querySelector("#aeSchool").value.trim();
             const dob = w.querySelector("#aeDob")?.value || "";
-            Auth.update(a.id, { name, school, ...(dob ? { dob: Auth.hash(dob, a.salt) } : {}) });
+            const em = w.querySelector("#aeEmail");
+            if (em && em.value.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(em.value.trim())) { em.classList.add("invalid"); return false; }
+            Auth.update(a.id, { name, school, ...(em ? { email: em.value.trim().toLowerCase() } : {}), ...(dob ? { dob: Auth.hash(dob, a.salt) } : {}) });
             App.state.settings.teacherName = name;
             App.state.settings.schoolName = school;
             App.save();

@@ -42,7 +42,7 @@ function defaultState() {
       subjectPassPercent: 33,
       annualPassPercent: 35, // इ. 5 वी व 8 वी वार्षिक परीक्षा (GR 7 Dec 2023)
       showRank: true,
-      marathiGrades: true, // अ१, अ२ … in Marathi
+      marathiGrades: true, theme: "blue", // अ१, अ२ … in Marathi
       evalMode: null, // null = सर्वंकष (साधनांनुसार) for इ. 1–8; "aksa" = only आकारिक + संकलित totals
       paper: "A4",
       fontScale: 1,
