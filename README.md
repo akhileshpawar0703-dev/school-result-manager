@@ -9,7 +9,7 @@ Two platforms from one codebase:
 | 🌐 **Web app** | Opens in any browser (laptop, tablet, phone). Published automatically to GitHub Pages. Can be added to the phone home screen. |
 | 📱 **Android app** | `ResultManager.apk` on the **Releases** page, built automatically by GitHub Actions on every update. Works offline. |
 
-No server and no login: data stays on the device.
+No server of its own: data stays on the device, and – with Google login – in each teacher's own Google Drive.
 
 ![Results](docs/results.png)
 
@@ -76,15 +76,41 @@ No server and no login: data stays on the device.
 - Change any subject's parts, maximum marks, pass %, and whether it counts in the grand total
 - Maharashtra 9-point grades A-1 … E-2 (editable)
 
-**Google login – data in each teacher's own Google Drive** (web app, once a Google client ID is set)
-- *Sign in with Google* → the teacher's data is saved in their own Drive, in a folder **School Result Manager**
-  (file `school-result-data.json`). The app asks only for the `drive.file` permission: it sees only the files it made.
-- Same data on any phone or computer: sign in with Google there and the data comes down from Drive.
+**Login – use it from anywhere** (Google login: web app, once a Google client ID is set)
+- The first screen has two big choices: **🆕 नवीन नोंदणी** (new registration) and **🔑 मी आधीच नोंदणी केली आहे**
+  (already registered). Both open Google's sign-in.
+- New registration: name and school, then a 4-digit PIN for this device. If that Google account already has data,
+  the app says so and opens it.
+- Already registered, on any phone or computer: sign in with the same Google account and all classes, students and
+  marks come down from Drive. If that Google account has no data yet, the app offers *another Google account* or
+  *register with this one*.
+- *"This is not my own phone / computer"*: the teacher's data is taken off that device at logout (after saving to Drive).
+- The teacher's data is saved in their own Drive, in a folder **School Result Manager**
+  (file `school-result-data.json`). The app asks only for the `drive.file` permission: it sees only the files it made,
+  and files the teacher picks in Google's own file window.
+- Without Google login (no client ID, or the Android app): *already registered* explains how to bring the data with a
+  backup file (Settings → Download Backup on the old device → open it here); the Android app shows the website address.
 - A 4-digit PIN for quick opening on each device; it works without internet, and changes go to Drive when online
   (☁️ status button in the top bar: ✓ saved / Connect / Offline).
-- Changed on two devices at once → the teacher chooses which copy to keep; the other is kept as a backup file in Drive.
+- Changed by hand on two devices at once → the teacher chooses which copy to keep; the other is kept as a backup file
+  in Drive. Marks that came in by themselves from subject teachers never cause this question (they are brought in again).
 - Existing PIN accounts: *My account → Save in Google Drive*. Forgot PIN → sign in with Google again.
 - The Android app keeps PIN accounts only (Google does not allow its sign-in page inside an app's web view).
+
+**Subject teachers' marks reach the class teacher's result by themselves** (Google login)
+- The class file a class teacher sends carries the class teacher's Gmail. A subject teacher can also type it once
+  (*Result* or *Share* page → "वर्गशिक्षकांचा Gmail").
+- Subject teacher: a few seconds after every change, the app updates one file per class in their Drive
+  (*SRM गुण – 7 – A – <name>.json*, only their subjects) and shares it, view only, with the class teacher.
+  Google e-mails the class teacher once. The box shows "✓ sent · 10:32". Changing the Gmail moves the sharing.
+- Class teacher: *Result → "विषय शिक्षकांचे गुण – आपोआप" → ＋ जोडा* once, tick the "SRM गुण" files in Google's
+  file window. From then on new and changed marks come into the result by themselves (when the result opens, after each
+  save, and every 2 minutes), with ↶ undo. A mark the subject teacher empties is emptied too.
+  When Google lets the app see shared files directly, they are connected without the file window.
+- Students match by id (from the class file), else roll number; subjects by id, else name.
+  A file from a school with a different UDISE is not mixed in. Nothing changes while the teacher is typing.
+- The connected files are saved with the class teacher's data, so their other devices get the marks too.
+- Sending files by WhatsApp / e-mail still works as before (no Google needed).
 
 **Class teacher and subject teachers – no settings needed**
 - After uploading the school list, one simple screen **"My classes & subjects"**: tap the class you are
@@ -190,17 +216,27 @@ publishing on Google Play needs a release signing key.
 
 ## Google login and Google Drive – one-time setup
 
-Google login appears only when `js/config.js` has a Google OAuth client ID:
+Google login (and everything that needs it: open from anywhere, subject teachers' marks arriving by themselves)
+appears only when `js/config.js` has a Google OAuth client ID. About 10 minutes, once, by whoever runs the app:
 
 1. Open <https://console.cloud.google.com> with the Google account that should own the app, and create a project
    (for example *School Result Manager*).
-2. **APIs & Services → Library** → *Google Drive API* → **Enable**.
+2. **APIs & Services → Library** → enable **Google Drive API** and **Google Picker API**.
 3. **Google Auth Platform** (OAuth consent screen) → *Get started*: app name, support e-mail, audience **External**.
 4. **Data access** → add the scope `.../auth/drive.file` (non-sensitive) → Save.
-5. **Audience** → **Publish app** (otherwise only the test users you list can sign in).
+5. **Audience** → **Publish app** (otherwise only the test users you list can sign in). With only non-sensitive
+   scopes no Google review is needed.
 6. **Clients** → *Create client* → **Web application** → *Authorized JavaScript origins*:
    `https://akhileshpawar0703-dev.github.io` (add `http://localhost:8080` for testing) → Create.
-7. Copy the client ID (`….apps.googleusercontent.com`) into `js/config.js` → `googleClientId`. It is not a secret.
+   Copy the client ID (`123456789012-….apps.googleusercontent.com`) into `js/config.js` → `googleClientId`.
+7. **APIs & Services → Credentials → Create credentials → API key**. Restrict it: *Application restrictions* →
+   Websites → `https://akhileshpawar0703-dev.github.io/*`; *API restrictions* → Google Picker API.
+   Copy it into `js/config.js` → `googleApiKey` (used by the file window where a class teacher connects
+   subject teachers' files).
+8. `googleProjectNumber` can stay empty: it is the number at the start of the client ID.
+
+None of these values is a secret. Google login works on the website (also when added to the home screen);
+Google does not allow its sign-in page inside the Android app.
 
 ## Data & privacy
 
@@ -229,8 +265,9 @@ js/share.js         sharing class files / marks / patterns between teachers
 js/me.js            "My classes & subjects" screen and the one-line role question
 js/auth.js          welcome, sign-up, PIN sign-in, forgot PIN, accounts per teacher
 js/gdrive.js        Google sign-in and saving to / reading from the teacher's Google Drive
+js/schoolsync.js    subject teachers' marks → class teacher's result through shared Drive files (Picker once)
 js/xlformat.js      Excel files in the school formats (ExcelJS: borders, colours, rotated headings, formulas)
-js/config.js        Google client ID (empty = no Google login)
+js/config.js        Google client ID, API key (empty = no Google login)
 js/schoolimport.js  student list upload (UDISE+ whole school or one class; Excel / CSV / PDF)
 js/register.js      school register (UDISE+ details), student details page, Marathi name editing
 js/translit.js      English -> Marathi names (built-in name list + spelling rules + learned corrections)

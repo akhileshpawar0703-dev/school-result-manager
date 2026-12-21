@@ -15,9 +15,12 @@ const Share = {
   },
 
   classPayload(cls, withStudents = true) {
+    const g = typeof GDrive !== "undefined" && GDrive.account();
     return {
       ...Share.meta(),
       type: withStudents ? "srm-class" : "srm-pattern",
+      // the class teacher's Gmail: subject teachers' marks then come back by themselves through Google Drive
+      ...(withStudents && g && isClassTeacher(cls) ? { ct: { name: App.state.settings.teacherName || g.name || "", email: g.google.email } } : {}),
       class: {
         id: cls.id, name: cls.name, division: cls.division, exam: cls.exam,
         terms: cls.terms, subjects: cls.subjects,
@@ -192,11 +195,12 @@ const Share = {
             } else if (existing) {
               target = existing;
               Share.mergeClass(target, src);
+              if (p.ct?.email && target.role === "subject") target.ct = { name: p.ct.name || "", email: String(p.ct.email).toLowerCase() };
             } else {
               const role = m.querySelector('input[name="r"]:checked').value;
               const mine = [...m.querySelectorAll("[data-mine]:checked")].map((x) => x.value);
               if (role === "subject" && !mine.length) { UI.toast(t("cls.tickMine"), "err"); return false; }
-              target = normalizeClass({ ...JSON.parse(JSON.stringify(src)), role, roleSet: true, mySubjects: role === "subject" ? mine : [], marks: {}, remarks: {}, shared: { from: p.from, at: p.sentAt }, v: 2 }, s.settings.lang);
+              target = normalizeClass({ ...JSON.parse(JSON.stringify(src)), role, roleSet: true, mySubjects: role === "subject" ? mine : [], marks: {}, remarks: {}, shared: { from: p.from, at: p.sentAt }, ct: role === "subject" ? p.ct || null : null, links: [], v: 2 }, s.settings.lang);
               for (const st of target.students) if (!st.nameMr) fillMarathi(st);
               s.classes.push(target);
               sortClasses(s.classes);
@@ -233,11 +237,15 @@ const Share = {
     target.students.sort(sortByRoll);
   },
 
-  receiveMarks(p) {
+  /** which of my classes a marks file is for */
+  classFor(p) {
     const s = App.state;
-    let cls = s.classes.find((c) => c.id === p.class.id) || s.classes.find((c) => classKey(c.name, c.division) === classKey(p.class.name, p.class.division));
-    if (!cls) return UI.toast(t("share.noClass", { c: `${p.class.name} ${p.class.division}` }), "err");
-    // match students (id, else roll) and subjects (id, else name)
+    return s.classes.find((c) => c.id === p.class.id) || s.classes.find((c) => classKey(c.name, c.division) === classKey(p.class.name, p.class.division)) || null;
+  },
+
+  /** what a marks file would change in a class: students matched by id (else roll), subjects by id (else name).
+      clear: marks the sender has emptied (only for the सत्र + subjects listed in p.full, sent by the automatic Drive file) */
+  planMarks(p, cls) {
     const byRoll = new Map(cls.students.map((x) => [String(x.roll), x]));
     const stMap = new Map();
     for (const st of p.students) {
@@ -252,8 +260,9 @@ const Share = {
       else missingSubs.push(sub);
     }
     const termMap = new Map(p.terms.map((tm) => [tm.id, (cls.terms.find((x) => x.id === tm.id) || cls.terms.find((x) => x.name === tm.name) || {}).id]));
-    let count = 0, conflicts = 0, unknown = 0;
+    let count = 0, conflicts = 0, unknown = 0, changed = 0;
     const plan = [];
+    const keys = new Set();
     for (const [sid, m] of Object.entries(p.marks)) {
       const mySid = stMap.get(sid);
       if (!mySid) { unknown++; continue; }
@@ -265,10 +274,43 @@ const Share = {
         const key = colKey(myT, mySub, cid);
         const cur = cls.marks[mySid]?.[key];
         if (cur !== undefined && cur !== v) conflicts++;
+        if (cur !== v) changed++;
         plan.push([mySid, key, v]);
+        keys.add(mySid + "|" + key);
         count++;
       }
     }
+    const clear = [];
+    for (const ts of p.full || []) {
+      const [tid, subId] = ts.split(":");
+      const myT = termMap.get(tid), mySub = cls.subjects.find((x) => x.id === subMap.get(subId));
+      if (!myT || !mySub) continue;
+      for (const mySid of stMap.values()) {
+        for (const c of mySub.components) {
+          const key = colKey(myT, mySub.id, c.id);
+          if (!keys.has(mySid + "|" + key) && cls.marks[mySid]?.[key] !== undefined) clear.push([mySid, key]);
+        }
+      }
+    }
+    return { cls, plan, clear, missingSubs, count, conflicts, unknown, changed: changed + clear.length + missingSubs.length };
+  },
+
+  /** put the planned marks into the class (call App.pushUndo first) */
+  applyMarks(info, from, { mirror = false } = {}) {
+    const { cls, plan, missingSubs } = info;
+    for (const sub of missingSubs) cls.subjects.push(JSON.parse(JSON.stringify(sub)));
+    for (const [sid, key, v] of plan) { cls.marks[sid] = cls.marks[sid] || {}; cls.marks[sid][key] = v; }
+    if (mirror) for (const [sid, key] of info.clear) delete cls.marks[sid]?.[key];
+    // remember who teaches these subjects (shown on the सर्वंकष मूल्यमापन तक्ता)
+    if (from) for (const id of new Set(plan.map(([, key]) => key.split(":")[1]))) { const x = cls.subjects.find((y) => y.id === id); if (x) x.teacher = from; }
+  },
+
+  receiveMarks(p) {
+    const s = App.state;
+    const cls = Share.classFor(p);
+    if (!cls) return UI.toast(t("share.noClass", { c: `${p.class.name} ${p.class.division}` }), "err");
+    const info = Share.planMarks(p, cls);
+    const { count, conflicts, unknown, missingSubs } = info;
     const subNames = p.subjects.map((x) => x.name).join(", ");
     UI.modal({
       title: t("share.gotMarks"),
@@ -287,10 +329,7 @@ const Share = {
           onClick: () => {
             App.pushUndo(cls);
             const snapSubs = JSON.stringify(cls.subjects);
-            for (const sub of missingSubs) cls.subjects.push(JSON.parse(JSON.stringify(sub)));
-            for (const [sid, key, v] of plan) { cls.marks[sid] = cls.marks[sid] || {}; cls.marks[sid][key] = v; }
-            // remember who teaches these subjects (shown on the सर्वंकष मूल्यमापन तक्ता)
-            if (p.from) for (const id of new Set(plan.map(([, key]) => key.split(":")[1]))) { const x = cls.subjects.find((y) => y.id === id); if (x) x.teacher = p.from; }
+            Share.applyMarks(info, p.from);
             s.activeClassId = cls.id;
             App.save();
             location.hash = "#results";
@@ -325,7 +364,9 @@ function viewShare(root, cls) {
       ${cls && classT ? `
       <button class="way-card" id="shMarkList"><span>📄</span><div><b>${esc(t("ml.button"))}</b><small>${esc(t("ml.card"))}</small></div></button>` : ""}
     </div>
+    ${cls ? SchoolSync.boxHtml(cls) : ""}
     <p class="note mt">💡 ${esc(t("share.tip"))}</p>`;
+  if (cls) SchoolSync.bindBox(root, cls);
   root.querySelector("#shHelp").addEventListener("click", openHelp);
   root.querySelector("#shClass")?.addEventListener("click", () => Share.shareClass(cls));
   root.querySelector("#shMarks")?.addEventListener("click", () => Share.sendMarks(cls));

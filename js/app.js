@@ -74,10 +74,11 @@ const App = {
     window.scrollTo(0, 0);
   },
 
-  save() {
+  /** auto: a change the app made by itself (marks that came from a subject teacher), not the teacher's own typing */
+  save({ auto = false } = {}) {
     Auth.sync(App.state.settings);
     if (Store.save(App.state)) {
-      GDrive.changed();
+      GDrive.changed({ auto });
       const dot = document.getElementById("savedDot");
       if (dot) {
         dot.classList.add("show");

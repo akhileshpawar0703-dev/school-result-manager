@@ -279,6 +279,10 @@ function normalizeClass(c, lang = "mr") {
     marks: c.marks || {},
     remarks: c.remarks || {},
     shared: c.shared || null,
+    // the class teacher's name and Gmail (a subject teacher's marks go there by themselves through Google Drive)
+    ct: c.ct && (c.ct.email || c.ct.name) ? { name: String(c.ct.name || ""), email: String(c.ct.email || "").trim().toLowerCase() } : null,
+    // class teacher: subject teachers' marks files in Google Drive that come into this result by themselves
+    links: Array.isArray(c.links) ? c.links.filter((l) => l && l.id) : [],
     v: 2,
   };
   if (c.v !== 2) {

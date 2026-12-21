@@ -1,4 +1,5 @@
 /* Google sign-in and Google Drive storage.
+   (Marks moving between the teachers of one school: js/schoolsync.js)
    Each teacher's data is one file, "school-result-data.json", in a folder "School Result Manager" in their own Drive.
    The app asks only for the drive.file permission: it can see only the files it made itself.
    Data is always kept on the device too, so the app works without internet and saves to Drive when it can. */
@@ -24,8 +25,10 @@ const GDrive = {
   /** Google login is offered in the web app when a client ID is set. Android's in-app web view cannot show Google's sign-in page. */
   available() {
     const cfg = typeof SRM_CONFIG !== "undefined" ? SRM_CONFIG : {};
-    const native = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === "function" && window.Capacitor.isNativePlatform());
-    return !!cfg.googleClientId && !native;
+    return !!cfg.googleClientId && !GDrive.native();
+  },
+  native() {
+    return !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === "function" && window.Capacitor.isNativePlatform());
   },
   ready() {
     return !!(window.google && google.accounts && google.accounts.oauth2);
@@ -47,14 +50,14 @@ const GDrive = {
   },
 
   /** Open Google's window (call it straight from a tap). Resolves with the Google user {sub, name, email, picture}. */
-  signIn({ hint } = {}) {
+  signIn({ hint, prompt = "" } = {}) {
     return new Promise((resolve, reject) => {
       if (!GDrive.ready()) return reject(Object.assign(new Error("offline"), { kind: "offline" }));
       const client = google.accounts.oauth2.initTokenClient({
         client_id: SRM_CONFIG.googleClientId,
         scope: GDRIVE_SCOPE,
         login_hint: hint || undefined,
-        prompt: "",
+        prompt,
         callback: async (r) => {
           if (!r || r.error) return reject(Object.assign(new Error(r?.error || "failed"), { kind: r?.error === "access_denied" ? "denied" : "other" }));
           if (!google.accounts.oauth2.hasGrantedAllScopes(r, GDRIVE_SCOPE_FILE)) return reject(Object.assign(new Error("no drive"), { kind: "nodrive" }));
@@ -126,7 +129,8 @@ const GDrive = {
     return GDrive.api(url, { method, headers: { "Content-Type": `multipart/related; boundary=${b}` }, body });
   },
   async upload(state) {
-    const meta = { appProperties: { updatedAt: String(state.updatedAt || 0) } };
+    // auto "1": only marks that came in by themselves were changed since the last copy
+    const meta = { appProperties: { updatedAt: String(state.updatedAt || 0), auto: GDrive.manual() ? "0" : "1" } };
     const data = JSON.stringify(state);
     if (GDrive.fileId) {
       try {
@@ -173,9 +177,22 @@ const GDrive = {
     GDrive.paint();
   },
 
+  /** did the teacher change anything by hand since the last time Drive and this device were in step?
+      (marks that came in by themselves from subject teachers can always be brought in again) */
+  manualKey() {
+    return `srm_manual:${Auth.current?.id || ""}`;
+  },
+  manual() {
+    return localStorage.getItem(GDrive.manualKey()) === "1";
+  },
+  setManual(v) {
+    try { v ? localStorage.setItem(GDrive.manualKey(), "1") : localStorage.removeItem(GDrive.manualKey()); } catch (e) { /* ignore */ }
+  },
+
   /** called after every save: send to Drive a few seconds later */
-  changed() {
+  changed({ auto = false } = {}) {
     if (!GDrive.account()) return;
+    if (!auto) GDrive.setManual(true);
     clearTimeout(GDrive._timer);
     GDrive._timer = setTimeout(() => GDrive.sync(), 2500);
     if (GDrive.status === "ok") GDrive.setStatus("pending");
@@ -198,23 +215,31 @@ const GDrive = {
       // every save has its own time stamp, so "different from the last synced stamp" means "changed since then"
       const remoteChanged = R !== null && R !== B && R !== L;
       const localChanged = L !== B && R !== L && !(B === 0 && GDrive.isEmpty(App.state));
+      let again = false;
       if (R === null) {
         await GDrive.upload(App.state);
         GDrive.setBase(L);
       } else if (R === L) {
         GDrive.setBase(L);
       } else if (remoteChanged && localChanged) {
+        // both copies changed. Marks that came in by themselves from subject teachers can always be brought in
+        // again, so only the teacher's own changes on two devices need a question.
         const remote = await GDrive.download(meta.id);
-        const keep = await GDrive.askWhich(remote, R, App.state, L);
+        const remoteAuto = meta.appProperties?.auto === "1";
+        const keep = !GDrive.manual() ? "drive" : remoteAuto ? "device" : await GDrive.askWhich(remote, R, App.state, L);
+        const asked = GDrive.manual() && !remoteAuto;
         if (keep === "drive") {
-          await GDrive.backup(App.state);
+          if (asked) await GDrive.backup(App.state);
+          GDrive.keepLinks(remote, App.state);
           GDrive.apply(remote, R);
         } else {
-          await GDrive.backup(remote);
+          if (asked) await GDrive.backup(remote);
+          GDrive.keepLinks(App.state, remote);
           Store.save(App.state); // new stamp, so other devices see this as the newest copy
           await GDrive.upload(App.state);
           GDrive.setBase(App.state.updatedAt);
         }
+        again = true;
       } else if (remoteChanged || (B === 0 && GDrive.isEmpty(App.state))) {
         GDrive.apply(await GDrive.download(meta.id), R);
         UI.toast(t("g.pulled"));
@@ -222,13 +247,25 @@ const GDrive = {
         await GDrive.upload(App.state);
         GDrive.setBase(L);
       }
+      if ((App.state.updatedAt || 0) === (Auth.account(acc.id).google.base || 0)) GDrive.setManual(false);
       GDrive.setStatus("ok");
+      if (typeof SchoolSync !== "undefined") SchoolSync.run({ force: again }); // marks to / from the other teachers of the school
     } catch (e) {
       console.warn("Drive sync", e);
       GDrive.setStatus(e.code === 401 ? "reconnect" : navigator.onLine ? "error" : "offline");
     } finally {
       GDrive.busy = false;
       if (GDrive.again) { GDrive.again = false; GDrive._timer = setTimeout(() => GDrive.sync(), 300); }
+    }
+  },
+
+  /** two copies met: subject teachers' files connected in either copy stay connected */
+  keepLinks(target, other) {
+    for (const oc of other?.classes || []) {
+      const c = (target.classes || []).find((x) => x.id === oc.id);
+      if (!c) continue;
+      c.links = Array.isArray(c.links) ? c.links : [];
+      for (const l of oc.links || []) if (l?.id && !c.links.some((x) => x.id === l.id)) c.links.push({ id: l.id });
     }
   },
 
@@ -346,6 +383,7 @@ const GDrive = {
     });
     window.addEventListener("online", () => GDrive.account() && GDrive.sync());
     window.addEventListener("offline", () => GDrive.account() && GDrive.setStatus("offline"));
+    if (typeof SchoolSync !== "undefined") SchoolSync.init();
     if (GDrive.account()) {
       GDrive.load();
       if (GDrive.token) GDrive.sync();

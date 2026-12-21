@@ -334,6 +334,7 @@ function viewResults(root, cls) {
       <div class="stat"><div class="stat-label">${esc(t("passPercent"))}</div><div class="stat-val">${fmt(stats.passPercent)}%</div></div>
       <div class="stat"><div class="stat-label">${esc(t("average"))} %</div><div class="stat-val">${fmt(stats.avgPercent)}%</div></div>
     </div>
+    ${SchoolSync.boxHtml(cls)}
     ${annualExamTerm(cls) ? (() => {
       const re = all.filter((r) => r.annual?.done && r.annual.failed.length).length;
       const lv = classLevel(cls.name);
@@ -387,6 +388,8 @@ function viewResults(root, cls) {
   root.querySelector("#xlsx").addEventListener("click", () => exportResultWorkbook(cls));
   root.querySelector("#markList").addEventListener("click", () => openMarkListModal(cls));
   root.querySelectorAll("[data-open-eval]").forEach((b) => b.addEventListener("click", () => openEvalEntry(cls, b.dataset.openEval, cls.terms[0].id)));
+  SchoolSync.bindBox(root, cls);
+  SchoolSync.run(); // subject teachers' newest marks (at most once a minute)
 }
 
 /** Subject teacher: the सर्वंकष मूल्यमापन तक्ता of my subjects (one सत्र at a time) + send to the class teacher */
@@ -408,6 +411,7 @@ function viewMyMarkLists(root, cls) {
         <button class="btn btn-ghost" id="markList">📄 ${esc(t("ml.button"))}</button>
       </div>
     </div>
+    ${SchoolSync.boxHtml(cls)}
     <div class="class-chips">${mine.map((x) => `<button class="cchip ${x.id === ui.sub ? "on" : ""}" data-s="${x.id}">${esc(x.name)}</button>`).join("")}</div>
     <div class="seg seg-lg mt">${cls.terms.map((x) => `<button data-tm="${x.id}" class="${x.id === ui.term ? "active" : ""}">${esc(x.name)}</button>`).join("")}</div>
     ${spec ? `<div class="card no-pad mt"><div class="eval-head"><b>${esc(tt.school)}</b><div>${esc(tt.title)}</div><div class="small">${esc(tt.line)}</div></div>
@@ -417,7 +421,7 @@ function viewMyMarkLists(root, cls) {
       <button class="btn btn-ghost" id="mlX">📊 Excel</button>
       <button class="btn btn-ghost" id="mlP">🖨 PDF</button>
     </div>
-    <p class="note mt">💡 ${esc(t("ml.subjectTeacherHelp"))}</p>`;
+    <p class="note mt">💡 ${esc(t(SchoolSync.on() && SchoolSync.sendsTo(cls) ? "ml.subjectTeacherAuto" : "ml.subjectTeacherHelp"))}</p>`;
   root.querySelectorAll("[data-s]").forEach((b) => b.addEventListener("click", () => { ui.sub = b.dataset.s; App.render(); }));
   root.querySelectorAll("[data-tm]").forEach((b) => b.addEventListener("click", () => { ui.term = b.dataset.tm; App.render(); }));
   root.querySelector("#sendMarks").addEventListener("click", () => Share.sendMarks(cls));
@@ -425,6 +429,7 @@ function viewMyMarkLists(root, cls) {
   root.querySelector("#mlFill").addEventListener("click", () => openEvalEntry(cls, ui.sub, ui.term));
   root.querySelector("#mlX").addEventListener("click", () => sub && exportEvalSheets(cls, [sub.id], [ui.term]));
   root.querySelector("#mlP").addEventListener("click", () => sub && Print.evalSheets(cls, [sub.id], [ui.term]));
+  SchoolSync.bindBox(root, cls);
 }
 
 /** open the marks grid for one subject + सत्र (all its parts) */
