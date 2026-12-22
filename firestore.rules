@@ -19,6 +19,14 @@ service cloud.firestore {
       allow delete: if request.auth != null && resource.data.uid == request.auth.uid;
     }
 
+    // a class list / marks one teacher sends straight into another teacher's app
+    match /inbox/{uid}/items/{id} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create: if request.auth != null
+        && request.resource.data.fromUid == request.auth.uid
+        && id.matches('[0-9]+_' + request.auth.uid);
+    }
+
     // a subject teacher's marks of one class, for one class teacher: only those two can read it
     match /marks/{id} {
       allow read: if request.auth != null

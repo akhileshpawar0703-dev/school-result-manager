@@ -140,8 +140,10 @@ const App = {
       `<option value="__add">＋ ${esc(t("addClass"))}</option>`;
 
     const root = document.getElementById("view");
+    document.body.classList.remove("focus-mode");
     const cls = App.activeClass();
-    if (!s.classes.length && !s.settings.wizardDone && !(s.register || []).length && App.view === "dashboard") return viewWizard(root);
+    // a new teacher: a few questions first (about you, your classes, your subjects)
+    if (!s.classes.length && !s.settings.setupDone && !s.settings.wizardDone && !(s.register || []).length && App.view === "dashboard") return viewSetup(root);
     const needsClass = ["students", "marks", "ocr", "results"].includes(App.view);
     if (needsClass && !cls) {
       root.innerHTML = noClassHtml();
@@ -151,6 +153,7 @@ const App = {
     }
     const views = { dashboard: viewDashboard, students: viewStudents, marks: viewMarks, ocr: viewOcr, results: viewResults, settings: viewSettings, import: viewImport, register: viewRegister, share: viewShare, me: viewMe };
     views[App.view](root, cls);
+    if (App.view === "dashboard" && typeof Inbox !== "undefined") { Inbox.paint(); Inbox.check(); }
     // a page that just opened slides in softly (not every small redraw)
     if (App._lastView !== App.view) {
       App._lastView = App.view;
@@ -391,6 +394,7 @@ function viewDashboard(root, cls) {
       </div>
       <div class="dh-art" aria-hidden="true">${ART.school(t("auth.schoolSign"))}</div>
     </section>
+    <div id="inboxSlot">${Inbox.html()}</div>
     ${roleAskHtml(cls)}
     ${cls ? meCardHtml() + stepsHtml + statsHtml : (s.register || []).length ? `<div class="card empty big">👩‍🏫<p>${esc(t("me.intro"))}</p><a class="btn btn-primary btn-lg" href="#me">${esc(t("me.title"))}</a></div>` : noClassHtml()}
     ${(s.register || []).length ? `<a class="card reg-link" href="#register">📋 <b>${esc(t("reg.title"))}</b> · ${esc(t("reg.count", { n: fmt(s.register.length), c: fmt(Register.classes().length) }))} →</a>` : ""}

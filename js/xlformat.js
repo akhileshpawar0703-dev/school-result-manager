@@ -113,12 +113,12 @@ const XL = {
       cell.font = { name: XL.FONT, size: 11, bold: true };
     }
   },
-  async save(wb, name, share, title) {
+  async save(wb, name, share, title, payload) {
     wb.calcProperties = { fullCalcOnLoad: true };
     const buf = await wb.xlsx.writeBuffer();
     const blob = new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
     const fname = name.replace(/[^\p{L}\p{M}\p{N}_.-]+/gu, "_");
-    if (share) UI.shareFile(fname, blob, title || name);
+    if (share) UI.shareFile(fname, blob, title || name, payload);
     else UI.download(fname, blob);
   },
 };
@@ -365,7 +365,8 @@ async function exportEvalSheets(cls, subjectIds, termIds, share = false) {
   const hidden = wb.addWorksheet("srm");
   hidden.state = "hidden";
   hidden.getCell(1, 1).value = "School Result Manager – do not edit";
-  hidden.getCell(2, 1).value = JSON.stringify(Share.marksPayload(cls, subjectIds, termIds));
+  const payload = Share.marksPayload(cls, subjectIds, termIds);
+  hidden.getCell(2, 1).value = JSON.stringify(payload);
   const nm = `${t("fmt.evalFile")}_${fileTag(cls)}_${subs.length > 2 ? "subjects" : subs.map((x) => x.name).join("_")}_${terms.map((x) => x.name).join("_")}.xlsx`;
-  await XL.save(wb, nm, share, t("fmt.evalSheet"));
+  await XL.save(wb, nm, share, t("fmt.evalSheet"), payload);
 }

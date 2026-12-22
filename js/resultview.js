@@ -520,7 +520,7 @@ async function exportMarkList(cls, opts, share = false) {
   const out = XLSX.write(wb, { type: "array", bookType: "xlsx" });
   const blob = new Blob([out], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
   const fname = (nm.file + ".xlsx").replace(/[^\p{L}\p{M}\p{N}_.-]+/gu, "_");
-  if (share) UI.shareFile(fname, blob, nm.title);
+  if (share) UI.shareFile(fname, blob, nm.title, payload);
   else UI.download(fname, blob);
 }
 

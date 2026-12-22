@@ -95,6 +95,19 @@ No server of its own: data stays on the device, and – with an online login –
   Marks that came in by themselves from subject teachers never cause this question.
 - **Daily backup**: one copy a day online (the last 10 days are kept). *Settings → Online backups* → *Use this copy*.
 
+**First-time setup** (right after a new registration – Gmail, mobile number or on this device)
+- One question per page with big buttons: *About you* (name, mobile number – with a Gmail login also a 6-digit PIN,
+  so the teacher can log in with the number too and colleagues find them by it – school, UDISE);
+  *Class teacher of which class?* (standard 1–10, division); *Subjects in other classes* (standard, division, subject
+  chips); *Ready* shows the classes that will be made. The classes get the usual subjects of that standard.
+- A class list from the class teacher later fills the same class (no second copy).
+
+**Sending to another teacher** (class list, marks, mark lists): *WhatsApp / other app*, *E-mail*, *Save the file*.
+- E-mail to a teacher who uses the app online (their Gmail or mobile number): it arrives straight in their app –
+  📩 card on their home page and a message, *Open* → the usual window. Otherwise a real e-mail: on a phone the share
+  sheet (Gmail), on a computer the file is saved and Gmail opens with address and message filled in (4 short steps).
+  Recently used addresses are offered.
+
 **Subject teachers' marks reach the class teacher's result by themselves** (online login)
 - The class file a class teacher sends carries the class teacher's online id. A subject teacher can also type the
   class teacher's mobile number or Gmail once (*Result* or *Share* page).

@@ -109,8 +109,10 @@ const UI = {
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
   },
 
-  /** Send a file to WhatsApp / email …: Android app share sheet, phone browser share, or download */
-  async shareFile(filename, blob, text = "") {
+  /** Send a file to another teacher: asks how (WhatsApp / other app, e-mail, save) – js/send.js.
+      payload: the class list / marks inside the file, so a teacher using the app online gets it straight in the app */
+  async shareFile(filename, blob, text = "", payload = null) {
+    if (typeof Send !== "undefined") return Send.choose(filename, blob, text, payload);
     if (typeof Native !== "undefined" && Native.isApp()) return Native.saveAndShare(filename, blob);
     try {
       const file = new File([blob], filename, { type: blob.type });

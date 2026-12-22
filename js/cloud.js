@@ -438,6 +438,7 @@ const Cloud = {
       Cloud.publishDirectory().catch(() => {});
       Cloud.dailyBackup().catch((e) => console.warn("daily backup", e));
       if (typeof SchoolSync !== "undefined") SchoolSync.run({ force: again }); // marks to / from the other teachers
+      if (typeof Inbox !== "undefined") Inbox.check(); // class lists / marks other teachers sent to me
     } catch (e) {
       console.warn("cloud sync", e);
       Cloud.setStatus(e.code === "login" ? "login" : e.code === "offline" || !navigator.onLine ? "offline" : "error");

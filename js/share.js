@@ -90,7 +90,7 @@ const Share = {
             ws["!cols"] = [{ wch: 10 }, { wch: 28 }, { wch: 28 }, { wch: 10 }];
             const blob = await Share.workbook(payload, [[withStudents ? "Students" : "Subjects", ws]]);
             const name = Share.safe(`${withStudents ? "class" : "pattern"}_${cls.name}${cls.division ? "_" + cls.division : ""}_${App.state.settings.academicYear}.xlsx`);
-            UI.shareFile(name, blob, `${classLabel(cls)} – ${withStudents ? t("share.withStudents") : t("share.patternOnly")}`);
+            UI.shareFile(name, blob, `${classLabel(cls)} – ${withStudents ? t("share.withStudents") : t("share.patternOnly")}`, payload);
           },
         },
       ],
@@ -151,7 +151,8 @@ const Share = {
     const s = App.state;
     const src = p.class;
     const pattern = p.type === "srm-pattern";
-    const existing = s.classes.find((c) => c.id === src.id);
+    // the same class made earlier by this teacher (for example in the first-time setup) is used, not doubled
+    const existing = s.classes.find((c) => c.id === src.id) || (pattern ? null : s.classes.find((c) => classKey(c.name, c.division) === classKey(src.name, src.division)));
     const subjChips = src.subjects.map((x) => `<label class="chip"><input type="checkbox" data-mine value="${x.id}"/> ${esc(x.name)}</label>`).join("");
     UI.modal({
       title: pattern ? t("share.gotPattern") : t("share.gotClass"),
@@ -195,7 +196,15 @@ const Share = {
               }
             } else if (existing) {
               target = existing;
-              Share.mergeClass(target, src);
+              if (target.id !== src.id && !target.students.length && !Object.keys(target.marks || {}).length) {
+                // an empty class of mine: take the class teacher's list, keep "which subjects I teach"
+                const mine = target.role === "subject" ? target.subjects.filter((x) => target.mySubjects.includes(x.id)).map((x) => normHead(x.name)) : [];
+                const was = target.id;
+                Object.assign(target, { id: src.id, students: JSON.parse(JSON.stringify(src.students)), subjects: JSON.parse(JSON.stringify(src.subjects)), terms: JSON.parse(JSON.stringify(src.terms)) });
+                if (target.role === "subject") target.mySubjects = target.subjects.filter((x) => mine.includes(normHead(x.name))).map((x) => x.id);
+                for (const st of target.students) if (!st.nameMr) fillMarathi(st);
+                if (s.activeClassId === was) s.activeClassId = target.id;
+              } else Share.mergeClass(target, src);
               if (p.ct?.uid && target.role === "subject") target.ct = { name: p.ct.name || "", uid: p.ct.uid, key: p.ct.key || "" };
             } else {
               const role = m.querySelector('input[name="r"]:checked').value;
@@ -225,13 +234,17 @@ const Share = {
   /** update students / subjects / सत्र from the class teacher's newer file; my marks stay */
   mergeClass(target, src) {
     for (const sub of src.subjects) {
-      const mine = target.subjects.find((x) => x.id === sub.id);
+      const mine = target.subjects.find((x) => x.id === sub.id) || target.subjects.find((x) => normHead(x.name) === normHead(sub.name));
       if (mine) Object.assign(mine, { name: sub.name, components: sub.components, kind: sub.kind, inTotal: sub.inTotal, passPercent: sub.passPercent });
       else target.subjects.push(JSON.parse(JSON.stringify(sub)));
     }
     for (const tm of src.terms) if (!target.terms.some((x) => x.id === tm.id)) target.terms.push({ ...tm });
     for (const st of src.students) {
-      const mine = target.students.find((x) => x.id === st.id);
+      const mine = target.students.find((x) => x.id === st.id) || target.students.find((x) => String(x.roll) === String(st.roll) && x.id !== st.id && !src.students.some((y) => y.id === x.id));
+      if (mine && mine.id !== st.id) {
+        // the same roll number, made separately: the marks follow the class teacher's student id
+        for (const k of ["marks", "remarks"]) if (target[k]?.[mine.id]) { target[k][st.id] = target[k][mine.id]; delete target[k][mine.id]; }
+      }
       if (mine) Object.assign(mine, st);
       else target.students.push({ ...st });
     }
@@ -366,8 +379,11 @@ function viewShare(root, cls) {
       <button class="way-card" id="shMarkList"><span>📄</span><div><b>${esc(t("ml.button"))}</b><small>${esc(t("ml.card"))}</small></div></button>` : ""}
     </div>
     ${cls ? SchoolSync.boxHtml(cls) : ""}
+    <div id="inboxSlot">${Inbox.html()}</div>
     <p class="note mt">💡 ${esc(t("share.tip"))}</p>`;
   if (cls) SchoolSync.bindBox(root, cls);
+  Inbox.paint();
+  Inbox.check();
   root.querySelector("#shHelp").addEventListener("click", openHelp);
   root.querySelector("#shClass")?.addEventListener("click", () => Share.shareClass(cls));
   root.querySelector("#shMarks")?.addEventListener("click", () => Share.sendMarks(cls));
