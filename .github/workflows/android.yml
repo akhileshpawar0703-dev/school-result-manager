@@ -45,6 +45,18 @@ jobs:
           npm run build
           npx cap sync android
 
+      - name: Signing key (the same for every build)
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/srm.keystore"
+            echo "SRM_KEYSTORE=$RUNNER_TEMP/srm.keystore" >> "$GITHUB_ENV"
+            keytool -list -v -keystore "$RUNNER_TEMP/srm.keystore" -storepass android | grep -E "SHA1" || true
+          else
+            echo "::warning::No ANDROID_KEYSTORE_B64 secret – the APK gets a new key, so it cannot update an installed app and Google sign-in will not work."
+          fi
+
       - name: Build APK
         working-directory: android
         run: |

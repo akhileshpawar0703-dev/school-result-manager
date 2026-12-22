@@ -246,8 +246,19 @@ Free (Spark plan, no card). About 10 minutes, once, by whoever runs the app:
    add `https://akhileshpawar0703-dev.github.io` → Save.
 
 None of these values is a secret: the rules in `firestore.rules` decide who can read what. The free plan has daily
-limits (reads, writes, 1 GB of data) that are far above what a school needs. Mobile number + PIN also works in the
-Android app; the Gmail button works on the website.
+limits (reads, writes, 1 GB of data) that are far above what a school needs. Mobile number + PIN and Gmail both work in the
+Android app too (Gmail there uses the phone's own Google sign-in – see "Android app: Gmail login" below).
+
+## Android app: Gmail login and updates – one-time setup
+
+The app signs every build with one fixed key, so a new APK installs as an update and Google recognises the app.
+1. GitHub → repository **Settings → Secrets and variables → Actions → New repository secret**:
+   name `ANDROID_KEYSTORE_B64`, value = the base64 text of the signing key (keep a safe copy – a different key means
+   every phone must uninstall the app before installing again).
+2. Google Cloud console (the Firebase project) → **APIs & Services → Credentials → Create credentials → OAuth client ID
+   → Android**: package name `com.akhileshpawar.resultmanager`, SHA-1 of that key
+   (`keytool -list -v -keystore <file> -storepass android` shows it; the build log of "Signing key" prints it too).
+3. Run the "Android app (APK)" workflow again (Actions → Run workflow) or push any change.
 
 ## Data & privacy
 

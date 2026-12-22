@@ -39,8 +39,26 @@ const Cloud = {
   native() {
     return !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === "function" && window.Capacitor.isNativePlatform());
   },
+  /** Gmail login: Google's button on the website; in the Android app the phone's own Google sign-in (plugin) */
   googleOk() {
-    return Cloud.available() && !!Cloud.cfg().googleClientId && !Cloud.native();
+    return Cloud.available() && !!Cloud.cfg().googleClientId && (!Cloud.native() || Cloud.nativeGoogle());
+  },
+  nativeGoogle() {
+    const C = window.Capacitor;
+    return !!(C && (C.isPluginAvailable ? C.isPluginAvailable("SocialLogin") : C.Plugins?.SocialLogin));
+  },
+  /** Android app: the phone's Google account chooser → Google ID token */
+  async nativeGoogleToken() {
+    const SL = Native.plugin("SocialLogin");
+    if (!Cloud._slInit) {
+      await SL.initialize({ google: { webClientId: Cloud.cfg().googleClientId, mode: "online", skipAuthOnlyAuthorizationAfterSignIn: true } });
+      Cloud._slInit = true;
+    }
+    const res = await SL.login({ provider: "google", options: {} });
+    const tok = res?.result?.idToken;
+    SL.logout({ provider: "google" }).catch(() => {}); // the account chooser shows again next time
+    if (!tok) throw Cloud.err("GOOGLE_NO_TOKEN", "Google did not give a login");
+    return tok;
   },
   account() {
     return Auth.current?.cloud ? Auth.current : null;
@@ -178,6 +196,24 @@ const Cloud = {
   async googleButton(el, { text = "continue_with", onCredential } = {}) {
     if (!el || !Cloud.googleOk()) return false;
     Cloud._onCred = onCredential;
+    if (Cloud.native()) {
+      // Android app: our own button opens the phone's Google account chooser
+      el.innerHTML = `<button type="button" class="btn btn-google btn-lg btn-block g-native">✉️ ${esc(t(text === "signup_with" ? "cl.gSignup" : "cl.gContinue"))}</button>`;
+      el.querySelector("button").addEventListener("click", async (e) => {
+        const b = e.currentTarget;
+        b.disabled = true;
+        try {
+          const tok = await Cloud.nativeGoogleToken();
+          if (Cloud._onCred) await Cloud._onCred(tok);
+        } catch (err) {
+          const msg = String(err?.message || err?.code || err);
+          if (!/cancel/i.test(msg)) UI.toast(t("cl.gAppError", { e: msg }), "err");
+        } finally {
+          if (b.isConnected) b.disabled = false;
+        }
+      });
+      return true;
+    }
     if (!(await Cloud.load()) || !el.isConnected) { if (el.isConnected) el.innerHTML = `<p class="muted small center">${esc(t("cl.errOffline"))}</p>`; return false; }
     google.accounts.id.initialize({
       client_id: Cloud.cfg().googleClientId,

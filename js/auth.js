@@ -223,7 +223,7 @@ const Auth = {
     const u = Auth.ui;
     const lang = Auth.lang();
     document.body.classList.add("auth-mode");
-    if (Cloud.googleOk()) Cloud.load();
+    if (Cloud.googleOk() && !Cloud.native()) Cloud.load();
     document.body.classList.toggle("lang-mr", lang === "mr");
     document.documentElement.lang = lang;
     clearInterval(Auth._tick);
