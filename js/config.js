@@ -12,9 +12,9 @@
    webUrl: the address of the web app. */
 const SRM_CONFIG = {
   firebase: {
-    apiKey: "",
-    projectId: "",
-    googleClientId: "",
+    apiKey: "AIzaSyCI7RKp61c8Q1jcYYrwXQgcfh89qr2UUBQ",
+    projectId: "school-result-manager-47427",
+    googleClientId: "402633944536-pdei4pn3efihkb2pomlntd9amp1pv9s7.apps.googleusercontent.com",
   },
   webUrl: "https://akhileshpawar0703-dev.github.io/school-result-manager/",
 };
