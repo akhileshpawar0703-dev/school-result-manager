@@ -15,12 +15,13 @@ const Share = {
   },
 
   classPayload(cls, withStudents = true) {
-    const g = typeof GDrive !== "undefined" && GDrive.account();
+    const g = typeof Cloud !== "undefined" && Cloud.account();
+    const c = g && Auth.account(g.id)?.cloud;
     return {
       ...Share.meta(),
       type: withStudents ? "srm-class" : "srm-pattern",
-      // the class teacher's Gmail: subject teachers' marks then come back by themselves through Google Drive
-      ...(withStudents && g && isClassTeacher(cls) ? { ct: { name: App.state.settings.teacherName || g.name || "", email: g.google.email } } : {}),
+      // the class teacher's online login: subject teachers' marks then come back by themselves
+      ...(withStudents && c && isClassTeacher(cls) ? { ct: { name: App.state.settings.teacherName || g.name || "", uid: c.uid, key: c.mobile || c.gmail || "" } } : {}),
       class: {
         id: cls.id, name: cls.name, division: cls.division, exam: cls.exam,
         terms: cls.terms, subjects: cls.subjects,
@@ -195,7 +196,7 @@ const Share = {
             } else if (existing) {
               target = existing;
               Share.mergeClass(target, src);
-              if (p.ct?.email && target.role === "subject") target.ct = { name: p.ct.name || "", email: String(p.ct.email).toLowerCase() };
+              if (p.ct?.uid && target.role === "subject") target.ct = { name: p.ct.name || "", uid: p.ct.uid, key: p.ct.key || "" };
             } else {
               const role = m.querySelector('input[name="r"]:checked').value;
               const mine = [...m.querySelectorAll("[data-mine]:checked")].map((x) => x.value);

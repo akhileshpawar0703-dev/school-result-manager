@@ -63,7 +63,7 @@ const App = {
       }
     });
     App.route();
-    GDrive.init();
+    Cloud.init();
   },
 
   route() {
@@ -78,7 +78,7 @@ const App = {
   save({ auto = false } = {}) {
     Auth.sync(App.state.settings);
     if (Store.save(App.state)) {
-      GDrive.changed({ auto });
+      Cloud.changed({ auto });
       const dot = document.getElementById("savedDot");
       if (dot) {
         dot.classList.add("show");
@@ -127,7 +127,7 @@ const App = {
     document.getElementById("brandSchool").textContent = s.settings.schoolName || t("appTagline");
     const acc = Auth.current;
     if (acc) document.getElementById("acctBtn").innerHTML = `${Auth.avatar(acc)}<span class="acct-name">${esc(acc.name.split(" ")[0])}</span>`;
-    GDrive.paint();
+    Cloud.paint();
     document.body.classList.toggle("lang-mr", s.settings.lang === "mr");
     Auth.applyTheme(s.settings.theme);
 
@@ -404,7 +404,7 @@ function viewDashboard(root, cls) {
           <button class="icon-btn" data-edit-class="${c.id}" title="${esc(t("edit"))}">✏️</button>
         </div>`).join("")}
     </div>` : ""}
-    <p class="muted small center mt">🔒 ${esc(t(Auth.current?.google ? "g.dataNote" : "dataNote"))}</p>`;
+    <p class="muted small center mt">🔒 ${esc(t(Auth.current?.cloud ? "cl.dataNote" : "dataNote"))}</p>`;
   root.querySelectorAll("[data-add-class]").forEach((b) => b.addEventListener("click", () => openClassModal()));
   root.querySelector("[data-wizard]")?.addEventListener("click", () => { App.wizard = null; viewWizard(root); });
   root.querySelector("#dashHelp").addEventListener("click", openHelp);
@@ -1365,7 +1365,7 @@ function viewSettings(root) {
 
   root.innerHTML = `
     <div class="page-head"><h2>${esc(t("nav.settings"))}</h2></div>
-    ${Auth.current ? `<section class="card acct-row">${Auth.avatar(Auth.current, "lg")}<div class="grow"><b>${esc(Auth.current.name)}</b><div class="muted">${esc(Auth.current.school || "")}</div>${Auth.current.google ? `<div class="g-line">☁️ ${esc(t("g.savedIn", { email: Auth.current.google.email }))}</div>` : ""}</div>
+    ${Auth.current ? `<section class="card acct-row">${Auth.avatar(Auth.current, "lg")}<div class="grow"><b>${esc(Auth.current.name)}</b><div class="muted">${esc(Auth.current.school || "")}</div>${Auth.current.cloud ? `<div class="g-line">☁️ ${esc(t("cl.savedAs", { who: Auth.current.cloud.mobile ? "+91 " + Auth.current.cloud.mobile : Auth.current.cloud.gmail || "" }))}</div>` : ""}</div>
       <div class="row gap wrap"><button class="btn btn-ghost" id="setAcct">👤 ${esc(t("auth.account"))}</button><button class="btn btn-primary" id="setLogout">🚪 ${esc(t("auth.logout"))}</button></div></section>` : ""}
     <div class="settings-grid">
       <section class="card">
@@ -1420,13 +1420,13 @@ function viewSettings(root) {
 
       <section class="card">
         <h3>${esc(t("backup"))}</h3>
-        <p class="muted small">🔒 ${esc(t(Auth.current?.google ? "g.dataNote" : "dataNote"))}</p>
+        <p class="muted small">🔒 ${esc(t(Auth.current?.cloud ? "cl.dataNote" : "dataNote"))}</p>
         <div class="row gap wrap">
           <button class="btn btn-primary" id="backup">💾 ${esc(t("backupDownload"))}</button>
           <button class="btn btn-ghost" id="restore">♻️ ${esc(t("backupRestore"))}</button>
-          ${Auth.current?.google && GDrive.available() ? `<button class="btn btn-ghost" id="driveBackups">☁️ ${esc(t("g.backupsTitle"))}</button>` : ""}
+          ${Auth.current?.cloud && Cloud.available() ? `<button class="btn btn-ghost" id="driveBackups">☁️ ${esc(t("cl.backupsTitle"))}</button>` : ""}
         </div>
-        ${Auth.current?.google && GDrive.available() ? `<p class="muted small">🗓️ ${esc(t("g.autoBackupNote"))}</p>` : ""}
+        ${Auth.current?.cloud && Cloud.available() ? `<p class="muted small">🗓️ ${esc(t("cl.autoBackupNote"))}</p>` : ""}
         <hr />
         <button class="btn btn-danger-ghost" id="reset">⚠️ ${esc(t("resetAll"))}</button>
       </section>
@@ -1483,7 +1483,7 @@ function viewSettings(root) {
     const d = new Date().toISOString().slice(0, 10);
     UI.download(`school-result-backup-${d}.json`, JSON.stringify(App.state, null, 2), "application/json");
   });
-  root.querySelector("#driveBackups")?.addEventListener("click", () => GDrive.openBackups());
+  root.querySelector("#driveBackups")?.addEventListener("click", () => Cloud.openBackups());
   root.querySelectorAll("[data-theme-pick]").forEach((b) => b.addEventListener("click", () => {
     s.theme = b.dataset.themePick;
     App.save();

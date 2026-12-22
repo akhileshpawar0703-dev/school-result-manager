@@ -389,7 +389,7 @@ function viewResults(root, cls) {
   root.querySelector("#markList").addEventListener("click", () => openMarkListModal(cls));
   root.querySelectorAll("[data-open-eval]").forEach((b) => b.addEventListener("click", () => openEvalEntry(cls, b.dataset.openEval, cls.terms[0].id)));
   SchoolSync.bindBox(root, cls);
-  SchoolSync.run(); // subject teachers' newest marks (at most once a minute)
+  SchoolSync.run({ fresh: true }); // subject teachers' newest marks
 }
 
 /** Subject teacher: the सर्वंकष मूल्यमापन तक्ता of my subjects (one सत्र at a time) + send to the class teacher */

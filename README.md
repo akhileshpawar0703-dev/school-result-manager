@@ -9,7 +9,7 @@ Two platforms from one codebase:
 | 🌐 **Web app** | Opens in any browser (laptop, tablet, phone). Published automatically to GitHub Pages. Can be added to the phone home screen. |
 | 📱 **Android app** | `ResultManager.apk` on the **Releases** page, built automatically by GitHub Actions on every update. Works offline. |
 
-No server of its own: data stays on the device, and – with Google login – in each teacher's own Google Drive.
+No server of its own: data stays on the device, and – with an online login – in each teacher's own Firebase account (free).
 
 ![Results](docs/results.png)
 
@@ -76,48 +76,35 @@ No server of its own: data stays on the device, and – with Google login – in
 - Change any subject's parts, maximum marks, pass %, and whether it counts in the grand total
 - Maharashtra 9-point grades A-1 … E-2 (editable)
 
-**Login – use it from anywhere** (Google login: web app, once a Google client ID is set)
-- The first screen has two big choices: **🆕 नवीन नोंदणी** (new registration) and **🔑 मी आधीच नोंदणी केली आहे**
-  (already registered). Both open Google's sign-in.
-- New registration: *Register with Google* (name and school, then a 4-digit PIN for this device), or the form with
-  name, **e-mail (Gmail)**, school, date of birth and PIN. With "also save in this Gmail's Google Drive" ticked,
-  Google's window opens from the same tap and the data goes to Drive. If that Google account already has data,
-  the app says so and opens it.
-- Already registered, on any phone or computer: sign in with the same Google account and all classes, students and
-  marks come down from Drive. If that Google account has no data yet, the app offers *another Google account* or
-  *register with this one*.
-- *"This is not my own phone / computer"*: the teacher's data is taken off that device at logout (after saving to Drive).
-- The teacher's data is saved in their own Drive, in a folder **School Result Manager**
-  (file `school-result-data.json`). The app asks only for the `drive.file` permission: it sees only the files it made,
-  and files the teacher picks in Google's own file window.
-- Without Google login (no client ID, or the Android app): *already registered* explains how to bring the data with a
-  backup file (Settings → Download Backup on the old device → open it here); the Android app shows the website address.
-- A 4-digit PIN for quick opening on each device; it works without internet, and changes go to Drive when online
-  (☁️ status in the top bar: ✓ saved / • / Offline).
-- **Nothing to press to stay in step**: Google gives a key for one hour and browsers let Google's window open only
-  from a tap, so when the key is missing or about to run out, the next tap anywhere in the app renews it
-  (the window opens and closes by itself). Every change is saved on the device at once and in Drive a few seconds later.
-- **Daily backup**: one copy a day in the Drive folder (the last 10 days are kept), plus a copy whenever two devices
-  differed. *Settings → Backups in Google Drive* lists them; *Use this copy* goes back to one (today's data is kept first).
-- Changed by hand on two devices at once → the teacher chooses which copy to keep; the other is kept as a backup file
-  in Drive. Marks that came in by themselves from subject teachers never cause this question (they are brought in again).
-- Existing PIN accounts: *My account → Save in Google Drive*. Forgot PIN → sign in with Google again.
-- The Android app keeps PIN accounts only (Google does not allow its sign-in page inside an app's web view).
+**Login – use it from anywhere** (online login with Firebase's free plan, once `js/config.js` is filled in)
+- The login page has **Gmail** (Google's "Sign in with Google" button) and **mobile number + 6-digit PIN**.
+  No SMS is sent, so nothing costs money. *नवीन नोंदणी* (new registration): Gmail, or name, school, mobile number
+  and a PIN chosen by the teacher.
+- Log in on any phone or computer and all classes, students and marks come down. The login stays on that device
+  (Firebase renews its key by itself – nothing to tap); *Log out* asks for it again.
+- *"This is not my own phone / computer"*: the teacher's data is taken off that device at logout (after saving online).
+- Without internet, a mobile number + PIN used on that device before still opens it; changes go online later.
+- *My account*: add Gmail to a mobile login (then a forgotten PIN can be replaced after a Gmail login), add a
+  mobile number + PIN to a Gmail login (needed in the Android app, where Google's sign-in page cannot open),
+  change the PIN, remove the account from this device (it stays online).
+- Accounts kept only on a device (from before): *My account → Save online*, with a new or an existing online login.
+- Without the Firebase settings everything works as before: accounts on each device with a 4-digit PIN, and
+  *already registered* explains how to bring the data with a backup file.
+- **Saving**: every change is saved on the device at once and online a few seconds later (☁️ status in the top bar).
+  Changed by hand on two devices at once → the teacher chooses which copy to keep; the other is kept as a backup.
+  Marks that came in by themselves from subject teachers never cause this question.
+- **Daily backup**: one copy a day online (the last 10 days are kept). *Settings → Online backups* → *Use this copy*.
 
-**Subject teachers' marks reach the class teacher's result by themselves** (Google login)
-- The class file a class teacher sends carries the class teacher's Gmail. A subject teacher can also type it once
-  (*Result* or *Share* page → "वर्गशिक्षकांचा Gmail").
-- Subject teacher: a few seconds after every change, the app updates one file per class in their Drive
-  (*SRM गुण – 7 – A – <name>.json*, only their subjects) and shares it, view only, with the class teacher.
-  Google e-mails the class teacher once. The box shows "✓ sent · 10:32". Changing the Gmail moves the sharing.
-- Class teacher: *Result → "विषय शिक्षकांचे गुण – आपोआप" → ＋ जोडा* once, tick the "SRM गुण" files in Google's
-  file window. From then on new and changed marks come into the result by themselves (when the result opens, after each
-  save, and every 2 minutes), with ↶ undo. A mark the subject teacher empties is emptied too.
-  When Google lets the app see shared files directly, they are connected without the file window.
+**Subject teachers' marks reach the class teacher's result by themselves** (online login)
+- The class file a class teacher sends carries the class teacher's online id. A subject teacher can also type the
+  class teacher's mobile number or Gmail once (*Result* or *Share* page).
+- Subject teacher: a few seconds after every change, the app writes one document per class with their subjects'
+  marks, addressed to the class teacher. Only those two can read it (Firestore rules).
+- Class teacher: nothing to connect. When the result opens, after each save and every 2 minutes, the app brings in
+  new and changed marks, with ↶ undo. A mark the subject teacher empties is emptied too. A different UDISE is not
+  mixed in, and nothing changes while the teacher is typing.
 - Students match by id (from the class file), else roll number; subjects by id, else name.
-  A file from a school with a different UDISE is not mixed in. Nothing changes while the teacher is typing.
-- The connected files are saved with the class teacher's data, so their other devices get the marks too.
-- Sending files by WhatsApp / e-mail still works as before (no Google needed).
+- Sending files by WhatsApp / e-mail still works as before.
 
 **Look and feel**
 - Animated login page: an original drawing of a school (children walking in, waving flag, swaying trees, drifting
@@ -228,33 +215,30 @@ In the app, Excel/CSV exports and backups open Android's **Share / Save** sheet,
 service (printer or *Save as PDF*). The APK is a debug-signed build, fine for installing directly on phones;
 publishing on Google Play needs a release signing key.
 
-## Google login and Google Drive – one-time setup
+## Online login (Firebase) – one-time setup
 
-Google login (and everything that needs it: open from anywhere, subject teachers' marks arriving by themselves)
-appears only when `js/config.js` has a Google OAuth client ID. About 10 minutes, once, by whoever runs the app:
+Free (Spark plan, no card). About 10 minutes, once, by whoever runs the app:
 
-1. Open <https://console.cloud.google.com> with the Google account that should own the app, and create a project
-   (for example *School Result Manager*).
-2. **APIs & Services → Library** → enable **Google Drive API** and **Google Picker API**.
-3. **Google Auth Platform** (OAuth consent screen) → *Get started*: app name, support e-mail, audience **External**.
-4. **Data access** → add the scope `.../auth/drive.file` (non-sensitive) → Save.
-5. **Audience** → **Publish app** (otherwise only the test users you list can sign in). With only non-sensitive
-   scopes no Google review is needed.
-6. **Clients** → *Create client* → **Web application** → *Authorized JavaScript origins*:
-   `https://akhileshpawar0703-dev.github.io` (add `http://localhost:8080` for testing) → Create.
-   Copy the client ID (`123456789012-….apps.googleusercontent.com`) into `js/config.js` → `googleClientId`.
-7. **APIs & Services → Credentials → Create credentials → API key**. Restrict it: *Application restrictions* →
-   Websites → `https://akhileshpawar0703-dev.github.io/*`; *API restrictions* → Google Picker API.
-   Copy it into `js/config.js` → `googleApiKey` (used by the file window where a class teacher connects
-   subject teachers' files).
-8. `googleProjectNumber` can stay empty: it is the number at the start of the client ID.
+1. <https://console.firebase.google.com> → **Add project** (e.g. *school-result-manager*). Google Analytics is not needed.
+2. **Build → Authentication → Get started → Sign-in method**: turn on **Email/Password** (used for mobile number +
+   PIN; no e-mails are sent) and **Google** (choose a support e-mail).
+3. Still in Authentication → **Settings → Authorized domains** → *Add domain* → `akhileshpawar0703-dev.github.io`.
+4. **Build → Firestore Database → Create database** → a nearby location (e.g. `asia-south1`, Mumbai) → production mode.
+   Then **Rules** → paste the whole file `firestore.rules` from this repository → **Publish**.
+5. **Project settings (⚙️) → General → Your apps → Web (</>)** → register the app (no hosting). Copy `apiKey` and
+   `projectId` into `js/config.js` → `firebase`.
+6. For the Gmail button: **Authentication → Sign-in method → Google → Web SDK configuration → Web client ID** →
+   `js/config.js` → `firebase.googleClientId`. Then <https://console.cloud.google.com/apis/credentials> (same
+   project) → that OAuth client (*Web client (auto created by Google Service)*) → **Authorized JavaScript origins** →
+   add `https://akhileshpawar0703-dev.github.io` → Save.
 
-None of these values is a secret. Google login works on the website (also when added to the home screen);
-Google does not allow its sign-in page inside the Android app.
+None of these values is a secret: the rules in `firestore.rules` decide who can read what. The free plan has daily
+limits (reads, writes, 1 GB of data) that are far above what a school needs. Mobile number + PIN also works in the
+Android app; the Gmail button works on the website.
 
 ## Data & privacy
 
-All data is stored in the browser of the device you use (localStorage), separately for each teacher account. With Google login it is also saved in the teacher's own Google Drive; nothing goes to any other server. OCR runs on the device too.
+All data is stored in the browser of the device you use (localStorage), separately for each teacher account. With an online login it is also saved in the teacher's own account in Firebase (Firestore), which only that teacher can read (marks a subject teacher sends: only that subject teacher and the class teacher); nothing goes to any other server. OCR runs on the device too.
 The PIN is stored only as a salted hash. It stops other people from opening a teacher's data in the app; it is not encryption of the stored data. Clearing browser data deletes it — **use Settings → Download Backup regularly.**
 
 ## Tech
@@ -278,12 +262,14 @@ js/resultview.js    full result (2 rows per student), mark lists, Excel/PDF expo
 js/share.js         sharing class files / marks / patterns between teachers
 js/me.js            "My classes & subjects" screen and the one-line role question
 js/auth.js          welcome, sign-up, PIN sign-in, forgot PIN, accounts per teacher
-js/gdrive.js        Google sign-in and saving to / reading from the teacher's Google Drive; daily backups
+js/cloud.js         Firebase login (Gmail, mobile + PIN), saving online, daily backups
+js/cloudauth.js     the online login screens and account options
 js/art.js           the school drawing and floating background of the login page
 js/icons.js         line icons (Lucide, ISC licence)
-js/schoolsync.js    subject teachers' marks → class teacher's result through shared Drive files (Picker once)
+js/schoolsync.js    subject teachers' marks → class teacher's result (Firestore)
+firestore.rules     who may read / write what online
 js/xlformat.js      Excel files in the school formats (ExcelJS: borders, colours, rotated headings, formulas)
-js/config.js        Google client ID, API key (empty = no Google login)
+js/config.js        Firebase settings (empty = accounts on each device only)
 js/schoolimport.js  student list upload (UDISE+ whole school or one class; Excel / CSV / PDF)
 js/register.js      school register (UDISE+ details), student details page, Marathi name editing
 js/translit.js      English -> Marathi names (built-in name list + spelling rules + learned corrections)

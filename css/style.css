@@ -915,6 +915,20 @@ body:not(.auth-mode) #authRoot { display: none; }
   .dash-hero h2 { font-size: 1.4rem; }
 }
 
+/* ---------- online login: Gmail button, mobile number ---------- */
+.g-btn { display: flex; justify-content: center; min-height: 44px; margin: 4px 0 2px; }
+.g-btn .g-wait { color: var(--muted); font-size: .88rem; align-self: center; }
+.g-btn iframe { margin: 0 auto !important; }
+.mobile-in { display: flex; align-items: stretch; border: 1.5px solid var(--line); border-radius: 12px; overflow: hidden; background: #fff; }
+.mobile-in:focus-within { border-color: var(--primary-600); box-shadow: 0 0 0 3px var(--primary-100); }
+.mobile-in span { display: grid; place-items: center; padding: 0 12px; background: var(--primary-50); color: var(--primary); font-weight: 700; border-right: 1px solid var(--line); }
+.mobile-in input { border: 0 !important; box-shadow: none !important; flex: 1; min-width: 0; letter-spacing: .06em; font-size: 1.1rem; }
+.pin-input.pin6 { letter-spacing: .35em; }
+.auth-langs.compact { margin-top: 10px; }
+.auth-langs.compact .big-choice { padding: 8px 10px; font-size: .95rem; }
+.auth-langs.compact .big-choice span { width: 28px; height: 28px; font-size: 1rem; }
+.auth-card .auth-choice.new { margin-top: 14px; }
+
 /* ---------- Responsive ---------- */
 @media (max-width: 1100px) {
   .analysis-grid, .ocr-grid { grid-template-columns: 1fr; }
