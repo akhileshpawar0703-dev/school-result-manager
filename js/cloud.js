@@ -382,9 +382,36 @@ const Cloud = {
   isEmpty(st) {
     return !st || (!(st.classes || []).length && !(st.register || []).length);
   },
-  setBase(v) {
+  /** v = time stamp of the copy this device and the cloud both have; s = that copy (kept to merge two devices' changes later) */
+  setBase(v, s) {
     const a = Cloud.account();
-    if (a) Auth.update(a.id, { cloud: { ...Auth.account(a.id).cloud, base: v } });
+    if (!a) return;
+    Auth.update(a.id, { cloud: { ...Auth.account(a.id).cloud, base: v } });
+    if (s !== undefined && Cloud._baseAt?.[a.id] !== v) {
+      (Cloud._baseAt = Cloud._baseAt || {})[a.id] = v;
+      Cloud.idb("readwrite", (os) => os.put({ stamp: v, s: typeof s === "string" ? s : JSON.stringify(s) }, a.id)).catch(() => {});
+    }
+  },
+  /** the browser's own database (much more room than localStorage) – only for the last shared copy */
+  idb(mode, fn) {
+    return new Promise((res, rej) => {
+      if (!window.indexedDB) return rej(new Error("no indexedDB"));
+      const rq = indexedDB.open("srm-sync", 1);
+      rq.onupgradeneeded = () => rq.result.createObjectStore("base");
+      rq.onerror = () => rej(rq.error);
+      rq.onsuccess = () => {
+        const tx = rq.result.transaction("base", mode);
+        const r = fn(tx.objectStore("base"));
+        tx.oncomplete = () => { rq.result.close(); res(r?.result); };
+        tx.onerror = () => { rq.result.close(); rej(tx.error); };
+      };
+    });
+  },
+  async getBase(stamp) {
+    try {
+      const v = await Cloud.idb("readonly", (os) => os.get(Cloud.account().id));
+      return v && v.stamp === stamp ? JSON.parse(v.s) : null;
+    } catch (e) { return null; }
   },
   setStatus(s) {
     Cloud.status = s;
@@ -410,8 +437,12 @@ const Cloud = {
     Cloud._timer = setTimeout(() => Cloud.sync(), 2500);
     if (Cloud.status === "ok") Cloud.setStatus("pending");
   },
+  /** sends the data as it is right now; returns the time stamp of exactly what was sent */
   async upload(state) {
-    await Cloud.saveBlob("main", state, { auto: !Cloud.manual() });
+    const stamp = state.updatedAt || 0;
+    const copy = JSON.stringify(state); // exactly what is sent, taken before any waiting
+    await Cloud.saveBlob("main", JSON.parse(copy), { auto: !Cloud.manual() });
+    return [stamp, copy];
   },
   /** read the teacher's data: {state, stamp} or null */
   async pull() {
@@ -439,35 +470,21 @@ const Cloud = {
       let again = false;
       Cloud.setStatus("saving");
       if (R === null) {
-        await Cloud.upload(App.state);
-        Cloud.setBase(L);
+        Cloud.setBase(...(await Cloud.upload(App.state)));
       } else if (R === L) {
-        Cloud.setBase(L);
+        Cloud.setBase(L, (App.state.updatedAt || 0) === L ? App.state : undefined);
       } else if (remoteChanged && localChanged) {
-        // both copies changed. Marks that came in by themselves can always be brought in again,
-        // so only the teacher's own changes on two devices need a question.
+        // both copies changed (two devices used at the same time): put both together – no question for the teacher
         const remote = await Cloud.loadBlob("main", meta);
-        const remoteAuto = meta.auto === true;
-        const asked = Cloud.manual() && !remoteAuto;
-        const keep = !Cloud.manual() ? "cloud" : remoteAuto ? "device" : await Cloud.askWhich(remote, R, App.state, L);
-        if (keep === "cloud") {
-          if (asked) await Cloud.backup(App.state);
-          Cloud.keepLinks(remote, App.state);
-          Cloud.apply(remote, R);
-        } else {
-          if (asked) await Cloud.backup(remote);
-          Cloud.keepLinks(App.state, remote);
-          Store.save(App.state); // new stamp, so other devices see this as the newest copy
-          await Cloud.upload(App.state);
-          Cloud.setBase(App.state.updatedAt);
-        }
+        if (Cloud.manual() && meta.auto !== true) await Cloud.backup(remote); // the online copy as it was, just in case
+        Cloud.mergeIn(remote, R);
         again = true;
       } else if (remoteChanged || (B === 0 && Cloud.isEmpty(App.state))) {
-        Cloud.apply(await Cloud.loadBlob("main", meta), R);
-        UI.toast(t("cl.pulled"));
+        const remote = await Cloud.loadBlob("main", meta);
+        if ((App.state.updatedAt || 0) !== L && !Cloud.isEmpty(App.state)) Cloud.mergeIn(remote, R); // typed something meanwhile: keep it
+        else { Cloud.apply(remote, R); UI.toast(t("cl.pulled")); }
       } else if (localChanged) {
-        await Cloud.upload(App.state);
-        Cloud.setBase(L);
+        Cloud.setBase(...(await Cloud.upload(App.state)));
       }
       if ((App.state.updatedAt || 0) === (Auth.account(acc.id).cloud.base || 0)) Cloud.setManual(false);
       Cloud.setStatus("ok");
@@ -500,32 +517,60 @@ const Cloud = {
     App.state = st;
     App.clearSel?.();
     App.render();
-    Cloud.setBase(stamp);
+    Cloud.setBase(stamp, remote);
   },
   summary(st, stamp) {
     const n = (st.classes || []).reduce((s, c) => s + (c.students || []).length, 0);
     const when = stamp ? new Date(stamp).toLocaleString(currentLang() === "mr" ? "mr-IN" : "en-IN", { dateStyle: "medium", timeStyle: "short" }) : "–";
     return t("g.summary", { c: fmt((st.classes || []).length), n: fmt(n), when });
   },
-  /** both copies changed by hand: let the teacher choose. Resolves "cloud" or "device". */
-  askWhich(remote, R, local, L) {
-    return new Promise((resolve) => {
-      let chosen = "device";
-      const m = UI.modal({
-        title: t("g.conflictTitle"),
-        body: `<p>${esc(t("cl.conflictText"))}</p>
-          <div class="keep-grid">
-            <button class="keep-card" data-keep="cloud"><span>☁️</span><b>${esc(t("cl.keepCloud"))}</b><small>${esc(Cloud.summary(remote, R))}</small></button>
-            <button class="keep-card" data-keep="device"><span>📱</span><b>${esc(t("g.keepDevice"))}</b><small>${esc(Cloud.summary(local, L))}</small></button>
-          </div>
-          <p class="muted small">🗂 ${esc(t("cl.backupNote"))}</p>`,
-      });
-      m.querySelector("[data-close]").remove(); // a choice is needed
-      const done = () => resolve(chosen);
-      m.querySelectorAll("[data-keep]").forEach((b) => b.addEventListener("click", () => { chosen = b.dataset.keep; m.close(); done(); }));
-      const obs = new MutationObserver(() => { if (!m.isConnected) { obs.disconnect(); done(); } });
-      obs.observe(document.getElementById("modalRoot"), { childList: true });
-    });
+  /** put the online copy and this device's copy together, then send the result */
+  async mergeIn(remote, R) {
+    const L = App.state.updatedAt || 0;
+    const local = App.state;
+    const base = await Cloud.getBase(Auth.account(Cloud.account().id).cloud.base || 0);
+    if ((App.state.updatedAt || 0) !== L || App.state !== local) return Cloud.mergeIn(remote, R); // a mark was saved while reading: start again
+    const st = Store.normalize(Cloud.merge3(base, local, remote, L >= R));
+    Cloud.keepLinks(st, remote);
+    Cloud.keepLinks(st, local);
+    App.state = st;
+    Store.save(App.state); // new stamp: this is now the newest copy everywhere
+    App.render();
+    Cloud.setBase(...(await Cloud.upload(App.state)));
+    UI.toast(t("cl.merged"));
+  },
+  /** three-way merge: what changed on one side since the shared copy (base) is taken; what changed on both
+      sides takes the newer side (preferLocal). Lists of items with an id (classes, students, subjects, register)
+      are merged item by item, marks key by key. Without a base copy nothing is lost: everything from both is kept. */
+  merge3(base, local, remote, preferLocal) {
+    const J = (x) => (x === undefined ? undefined : JSON.stringify(x));
+    const C = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)));
+    const obj = (x) => x && typeof x === "object" && !Array.isArray(x);
+    const idList = (x) => Array.isArray(x) && x.length > 0 && x.every((i) => obj(i) && i.id !== undefined);
+    const m = (b, l, r) => {
+      const jl = J(l), jr = J(r);
+      if (jl === jr) return C(l);
+      const jb = J(b);
+      if (jl === jb) return C(r);
+      if (jr === jb) return C(l);
+      if (obj(l) && obj(r)) {
+        const out = {};
+        for (const k of new Set([...Object.keys(l), ...Object.keys(r)])) {
+          const v = m(obj(b) ? b[k] : undefined, l[k], r[k]);
+          if (v !== undefined) out[k] = v;
+        }
+        return out;
+      }
+      if ((idList(l) || !l?.length) && (idList(r) || !r?.length) && Array.isArray(l) && Array.isArray(r) && (l.length || r.length)) {
+        const by = (a) => new Map((Array.isArray(a) ? a : []).filter(obj).map((i) => [String(i.id), i]));
+        const B = by(b), Lm = by(l), Rm = by(r);
+        const ids = [...Lm.keys(), ...[...Rm.keys()].filter((k) => !Lm.has(k))];
+        if (!preferLocal) ids.sort((x, y) => (Rm.has(x) ? [...Rm.keys()].indexOf(x) : 1e9) - (Rm.has(y) ? [...Rm.keys()].indexOf(y) : 1e9));
+        return ids.map((k) => m(B.get(k), Lm.get(k), Rm.get(k))).filter((v) => v !== undefined);
+      }
+      return C(preferLocal ? l : r);
+    };
+    return m(base || undefined, local, remote);
   },
 
   /* ---------- backups ---------- */
