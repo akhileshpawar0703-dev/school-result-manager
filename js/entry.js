@@ -346,7 +346,7 @@ function viewRollEntry(root, cls) {
     input.focus({ preventScroll: true });
     input.select();
     pin();
-    if (e.speak) UI.speak(`${t("rollNo")} ${st.roll}`);
+    if (e.speak) UI.speak(`${t("rollNo")} ${st.roll}`, `Roll number ${st.roll}`);
   };
 
   /** keep the card (roll no., name, box, buttons) in the visible part of the screen, just under the top bar */

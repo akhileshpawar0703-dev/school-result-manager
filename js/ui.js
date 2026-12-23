@@ -39,16 +39,57 @@ const UI = {
   },
 
   /** Read text aloud (helps teachers who prefer listening) */
-  speak(text) {
-    if (!("speechSynthesis" in window)) return UI.toast("🔇", "err");
+  /** read text aloud. Android app: the phone's own voice (Google text-to-speech); website: the browser's voice.
+      Marathi needs a Marathi (or Hindi) voice; without one, `en` (English words) is read instead. */
+  async speak(text, en) {
+    const mr = currentLang() === "mr";
+    const C = window.Capacitor;
+    if (C?.isNativePlatform?.() && (C.isPluginAvailable ? C.isPluginAvailable("TextToSpeech") : C.Plugins?.TextToSpeech)) {
+      const tts = Native.plugin("TextToSpeech");
+      try {
+        UI._ttsLang = UI._ttsLang || {};
+        const ok = async (l) => (UI._ttsLang[l] ??= (await tts.isLanguageSupported({ lang: l }).catch(() => ({ supported: false }))).supported);
+        let lang = mr ? "mr-IN" : "en-IN", say = text;
+        if (mr && !(await ok("mr-IN"))) {
+          if (await ok("hi-IN")) lang = "hi-IN";
+          else { lang = "en-IN"; say = en || text; UI.voiceHelp(true); }
+        }
+        await tts.stop().catch(() => {});
+        await tts.speak({ text: say, lang, rate: 0.9, queueStrategy: 0 });
+      } catch (e) {
+        console.warn("tts", e);
+        UI.voiceHelp(true, true);
+      }
+      return;
+    }
+    if (!("speechSynthesis" in window)) return UI.voiceHelp(false, true);
     speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    const lang = currentLang() === "mr" ? "mr-IN" : "en-IN";
     const voices = speechSynthesis.getVoices();
-    u.voice = voices.find((v) => v.lang === lang) || voices.find((v) => v.lang.startsWith(lang.slice(0, 2))) || (lang === "mr-IN" ? voices.find((v) => v.lang === "hi-IN") : null) || null;
-    u.lang = u.voice ? u.voice.lang : lang;
+    const lang = mr ? "mr-IN" : "en-IN";
+    let v = voices.find((x) => x.lang === lang) || voices.find((x) => x.lang.startsWith(lang.slice(0, 2))) || (mr ? voices.find((x) => x.lang === "hi-IN") : null);
+    let say = text;
+    if (mr && !v && voices.length) { say = en || text; v = voices.find((x) => x.lang === "en-IN") || voices.find((x) => x.lang.startsWith("en")) || null; UI.voiceHelp(false); }
+    const u = new SpeechSynthesisUtterance(say);
+    u.voice = v || null;
+    u.lang = v ? v.lang : mr && say === text ? lang : "en-IN";
     u.rate = 0.9;
     speechSynthesis.speak(u);
+  },
+  /** say once (per opening of the app) why there is no Marathi voice / no voice, and how to get it */
+  voiceHelp(app, none = false) {
+    if (UI._voiceTold) return;
+    UI._voiceTold = true;
+    const m = UI.modal({
+      title: "🔊 " + t("voice.title"),
+      body: `<p>${esc(t(none ? "voice.none" : "voice.noMarathi"))}</p>
+        <ol class="steps-list">${(app ? [t("voice.s1"), t("voice.s2"), t("voice.s3"), t("voice.s4")] : [t("voice.w1"), t("voice.w2")]).map((x) => `<li>${esc(x)}</li>`).join("")}</ol>
+        <p class="muted small">${esc(t("voice.meanwhile"))}</p>`,
+      actions: [
+        ...(app ? [{ label: t("voice.install"), cls: "btn-primary", onClick: () => { Native.plugin("TextToSpeech").openInstall().catch(() => {}); } }] : []),
+        { label: t("voice.ok"), cls: app ? "btn-ghost" : "btn-primary" },
+      ],
+    });
+    return m;
   },
 
   /** Open a modal. body: HTML string. Returns the modal element. */
