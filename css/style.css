@@ -962,6 +962,7 @@ body:not(.auth-mode) #authRoot { display: none; }
 .su-plan small { color: var(--muted); }
 @media (max-width: 640px) { .std-grid { grid-template-columns: repeat(4, 1fr); gap: 8px; } .setup { padding: 18px 14px; } }
 
+@media (max-width: 900px) { body.re-typing .sidebar { display: none !important; } }
 @media (max-width: 900px) { body.focus-mode .sidebar, body.focus-mode #classSelect { display: none !important; } }
 
 /* ---------- how to send ---------- */

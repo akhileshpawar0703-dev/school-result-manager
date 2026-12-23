@@ -140,7 +140,7 @@ const App = {
       `<option value="__add">＋ ${esc(t("addClass"))}</option>`;
 
     const root = document.getElementById("view");
-    document.body.classList.remove("focus-mode");
+    document.body.classList.remove("focus-mode", "re-typing");
     const cls = App.activeClass();
     // a new teacher: a few questions first (about you, your classes, your subjects)
     if (!s.classes.length && !s.settings.setupDone && !s.settings.wizardDone && !(s.register || []).length && App.view === "dashboard") return viewSetup(root);

@@ -337,14 +337,37 @@ function viewRollEntry(root, cls) {
       const val = cls.marks[sid]?.[sub.id];
       c.className = "re-chip" + (val === "AB" ? " ab" : val !== undefined && val !== "" ? " done" : "") + (+c.dataset.i === e.idx ? " current" : "");
     });
-    root.querySelector(".re-chip.current")?.scrollIntoView({ block: "nearest", inline: "center" });
+    // scroll only inside the roll-number box – never the page, so the card stays where it is
+    const strip = root.querySelector("#reStrip"), cur = strip.querySelector(".re-chip.current");
+    if (cur) strip.scrollTop += cur.getBoundingClientRect().top - strip.getBoundingClientRect().top - strip.clientHeight / 2 + cur.offsetHeight / 2;
     root.querySelector(".re-card").classList.remove("pop");
     void root.querySelector(".re-card").offsetWidth;
     root.querySelector(".re-card").classList.add("pop");
-    input.focus();
+    input.focus({ preventScroll: true });
     input.select();
+    pin();
     if (e.speak) UI.speak(`${t("rollNo")} ${st.roll}`);
   };
+
+  /** keep the card (roll no., name, box, buttons) in the visible part of the screen, just under the top bar */
+  const pin = () => {
+    const card = root.querySelector(".re-card");
+    if (!card?.isConnected) return;
+    const top = (document.querySelector(".topbar")?.offsetHeight || 0) + 6;
+    const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+    const r = card.getBoundingClientRect();
+    if (r.top < top - 2 || r.bottom > vh) window.scrollBy(0, r.top - top);
+  };
+  // phone keyboard opening/closing changes the visible height: put the card back
+  if (window.visualViewport) {
+    if (Entry._vv) window.visualViewport.removeEventListener("resize", Entry._vv);
+    Entry._vv = () => { if (document.activeElement === input) setTimeout(pin, 60); };
+    window.visualViewport.addEventListener("resize", Entry._vv);
+  }
+  // while typing marks on a phone, hide the bottom menu so the whole card fits above the keypad
+  let blurT;
+  input.addEventListener("focus", () => { clearTimeout(blurT); document.body.classList.add("re-typing"); });
+  input.addEventListener("blur", () => { blurT = setTimeout(() => { if (document.activeElement !== input) document.body.classList.remove("re-typing"); }, 400); });
 
   const go = (i) => {
     if (i >= e.order.length) { e.finished = true; return viewRollEntry(root, cls); }
