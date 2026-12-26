@@ -7,7 +7,7 @@
 
 const Entry = {
   state() {
-    return (App.ui.entry = App.ui.entry || { mode: null, subjectId: null, termId: null, compId: null, idx: 0, onlyEmpty: false, speak: false });
+    return (App.ui.entry = App.ui.entry || { mode: null, subjectId: null, termId: null, compId: null, idx: 0, onlyEmpty: false, speak: !!App.state.settings.speakRoll });
   },
   /** the column being entered: subject + सत्र + part (आकारिक / संकलित) */
   subject(cls) {
@@ -421,7 +421,7 @@ function viewRollEntry(root, cls) {
   root.querySelector("#reSkip").addEventListener("click", () => go(e.idx + 1));
   root.querySelector("#rePrev").addEventListener("click", () => go(e.idx - 1));
   root.querySelector("#reBack").addEventListener("click", () => { e.mode = null; App.render(); });
-  root.querySelector("#reSpeak").addEventListener("change", (ev) => { e.speak = ev.target.checked; input.focus(); });
+  root.querySelector("#reSpeak").addEventListener("change", (ev) => { e.speak = ev.target.checked; App.state.settings.speakRoll = e.speak; App.save(); input.focus(); }); // remembered (also in Settings)
   root.querySelector("#reOnlyEmpty").addEventListener("change", (ev) => {
     e.onlyEmpty = ev.target.checked;
     startRollEntry(cls);

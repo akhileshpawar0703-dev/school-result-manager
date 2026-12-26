@@ -359,28 +359,36 @@ const Share = {
 /* ================= Share page ================= */
 function viewShare(root, cls) {
   const classT = isClassTeacher(cls);
+  // school joined: class lists and marks go by themselves – files only for teachers outside the app
+  const auto = typeof School !== "undefined" && School.on();
   root.innerHTML = `
     <div class="page-head">
       <div><h2>📤 ${esc(t("nav.share"))}</h2><p class="muted">${cls ? esc(classLabel(cls)) + " · " + esc(classT ? t("cls.roleClass") : t("cls.roleSubject")) : ""}</p></div>
       <button class="btn btn-ghost" id="shHelp">❓ ${esc(t("help"))}</button>
     </div>
+    ${auto ? `<section class="card share-auto"><span>✅</span><div><b>${esc(t("share.autoTitle"))}</b><p>${esc(t("share.autoHelp", { s: App.state.settings.schoolName || "" }))}</p></div></section>
+      ${cls ? SchoolSync.boxHtml(cls) : ""}
+      <div id="inboxSlot">${Inbox.html()}</div>
+      ${cls && classT ? `<div class="way-grid"><button class="way-card" id="shMarkList"><span>📄</span><div><b>${esc(t("ml.button"))}</b><small>${esc(t("ml.card"))}</small></div></button></div>` : ""}
+      <details class="set-sub mt"><summary>📎 ${esc(t("share.byFile"))}</summary><p class="muted small">${esc(t("share.byFileHelp"))}</p>` : `
     <div class="share-flow">
       <div><span>👩‍🏫</span><b>${esc(t("cls.roleClass"))}</b></div><i>→ ${esc(t("share.flow1"))} →</i>
       <div><span>👨‍🏫</span><b>${esc(t("cls.roleSubject"))}</b></div><i>→ ${esc(t("share.flow2"))} →</i>
       <div><span>📊</span><b>${esc(t("res.full"))}</b></div>
-    </div>
+    </div>`}
     <div class="way-grid">
       ${cls && classT ? `
       <button class="way-card" id="shClass"><span>👥</span><div><b>${esc(t("share.classTitle"))}</b><small>${esc(t("share.classCard"))}</small></div></button>` : ""}
       ${cls && !classT ? `
       <button class="way-card" id="shMarks"><span>📤</span><div><b>${esc(t("share.sendMarks"))}</b><small>${esc(t("share.sendCard"))}</small></div></button>` : ""}
       <label class="way-card file-card"><input type="file" id="shOpen" accept=".xlsx,.json,application/json" hidden /><span>📩</span><div><b>${esc(t("share.open"))}</b><small>${esc(classT ? t("share.openCardClass") : t("share.openCard"))}</small></div></label>
-      ${cls && classT ? `
+      ${cls && classT && !auto ? `
       <button class="way-card" id="shMarkList"><span>📄</span><div><b>${esc(t("ml.button"))}</b><small>${esc(t("ml.card"))}</small></div></button>` : ""}
     </div>
+    ${auto ? `</details>` : `
     ${cls ? SchoolSync.boxHtml(cls) : ""}
     <div id="inboxSlot">${Inbox.html()}</div>
-    <p class="note mt">💡 ${esc(t("share.tip"))}</p>`;
+    <p class="note mt">💡 ${esc(t("share.tip"))}</p>`}`;
   if (cls) SchoolSync.bindBox(root, cls);
   Inbox.paint();
   Inbox.check();

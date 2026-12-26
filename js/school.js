@@ -301,6 +301,7 @@ const School = {
       const groups = SchoolImport.groups({ hasClass: true, students: recs.map((r) => ({ ...r, regId: r.id, extra: r.extra || {} })) });
       for (const g of groups) { g.include = true; g.targets = [c]; }
       SchoolImport.apply(groups, { order: "file", titleCase: false });
+      for (const st of c.students) if (!st.nameMr) fillMarathi(st); // Marathi names straight away
       n++;
     }
     return n;
@@ -510,9 +511,13 @@ const School = {
   },
 
   /** settings card */
-  settingsHtml() {
+  settingsHtml(bare = false) {
     if (!Cloud.available()) return "";
-    if (!Cloud.account()) return "";
+    if (!Cloud.account()) return bare ? `<p class="muted">${esc(t("sc.needOnline"))}</p>` : "";
+    if (bare) {
+      const h = School.settingsHtml(false);
+      return h.replace(/^\s*<section class="card sc-card"><h3>.*?<\/h3>/s, "").replace(/<\/section>\s*$/, "");
+    }
     const st = App.state.settings;
     if (!School.id()) {
       return `<section class="card sc-card"><h3>🏫 ${esc(t("sc.mySchool"))}</h3>

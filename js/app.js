@@ -62,6 +62,10 @@ const App = {
         App.doUndo();
       }
     });
+    // "add to home screen" offered by the browser: kept for Settings → App
+    // a "⋯ More" menu closes when tapping anywhere else
+    document.addEventListener("click", (e) => { document.querySelectorAll("details.more-menu[open]").forEach((d) => { if (!d.contains(e.target) || e.target.closest(".more-list .btn")) d.open = false; }); });
+    window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); App.installPrompt = e; });
     App.route();
     Cloud.init();
   },
@@ -740,18 +744,22 @@ function viewStudents(root, cls) {
     <div class="page-head">
       <div><h2>${esc(t("nav.students"))}</h2><p class="muted">${esc(classLabel(cls))} · ${esc(t("totalStudents"))}: ${fmt(cls.students.length)}</p></div>
       <div class="row gap wrap">
-        ${cls.students.length > 1 ? `<button class="btn btn-ghost" id="rollOrder">🔢 ${esc(t("roll.button"))}</button>` : ""}
-        <button class="btn btn-ghost" id="addMany">📋 ${esc(t("addMany"))}</button>
-        <button class="btn btn-primary" id="addStudent">＋ ${esc(t("addStudent"))}</button>
+        <button class="btn btn-primary btn-lg" id="addStudent">＋ ${esc(t("addStudent"))}</button>
+        ${cls.students.length ? "" : `<a class="btn btn-ghost btn-lg" href="#import">📥 ${esc(t("imp.button"))}</a>`}
       </div>
     </div>
     <div class="toolbar">
       <input type="search" id="search" class="search" placeholder="${esc(t("search"))}" value="${esc(App.ui.search)}" />
       <div class="spacer"></div>
-      <a class="btn btn-ghost" href="#import">📥 ${esc(t("imp.button"))}</a>
-      ${cls.students.length ? `<button class="btn btn-ghost" id="mrAll">अ ${esc(t("mr.convertAll"))}</button>
-      <button class="btn btn-ghost" id="printList">🖨 ${esc(t("printList"))}</button>` : ""}
-      <button class="btn btn-ghost" id="exportBtn">📤 ${esc(t("exportExcel"))}</button>
+      <details class="more-menu"><summary class="btn btn-ghost">⋯ ${esc(t("more"))}</summary>
+        <div class="more-list">
+          <button class="btn btn-ghost" id="addMany">📋 ${esc(t("addMany"))}</button>
+          <a class="btn btn-ghost" href="#import">📥 ${esc(t("imp.button"))}</a>
+          ${cls.students.length > 1 ? `<button class="btn btn-ghost" id="rollOrder">🔢 ${esc(t("roll.button"))}</button>` : ""}
+          ${cls.students.length ? `<button class="btn btn-ghost" id="mrAll">अ ${esc(t("mr.convertAll"))}</button>
+          <button class="btn btn-ghost" id="printList">🖨 ${esc(t("printList"))}</button>` : ""}
+          <button class="btn btn-ghost" id="exportBtn">📤 ${esc(t("exportExcel"))}</button>
+        </div></details>
     </div>
     ${selectionBar(sel.size, [
       { id: "selPrint", label: "🖨 " + t("printSelected"), cls: "btn-ghost" },
@@ -1362,82 +1370,190 @@ function viewOcr(root, cls) {
 }
 
 /* ================= Settings ================= */
+const APK_URL = "https://github.com/akhileshpawar0703-dev/school-result-manager/releases/download/app-latest/ResultManager.apk";
+
+/* Settings: every option of the app in one place, as big sections that open on tap, with a search box. */
 function viewSettings(root) {
   const s = App.state.settings;
+  const acc = Auth.current ? Auth.account(Auth.current.id) : null;
+  const c = acc?.cloud;
+  const online = !!(c && Cloud.available());
+  const native = typeof Cloud !== "undefined" && Cloud.native();
+  App.ui.setOpen = App.ui.setOpen || new Set();
   const gradeRows = () =>
     [...s.grades].sort((a, b) => b.min - a.min).map((g) => `
       <tr><td><input data-g="label" value="${esc(g.label)}" /></td><td><input data-g="min" type="number" min="0" max="100" value="${g.min}" /></td>
       <td><button class="icon-btn" data-rmg title="${esc(t("delete"))}">🗑</button></td></tr>`).join("");
+  const row = (label, html) => `<div class="form-row"><label>${esc(label)}</label>${html}</div>`;
+  const input = (k, extra = "") => `<input data-set="${k}" value="${esc(s[k] ?? "")}" ${extra} />`;
+  const toggle = (k, label, def = false) => `<label class="set-toggle"><input type="checkbox" data-set="${k}" ${(s[k] ?? def) ? "checked" : ""}/><span class="sw"></span><span>${esc(label)}</span></label>`;
 
-  root.innerHTML = `
-    <div class="page-head"><h2>${esc(t("nav.settings"))}</h2></div>
-    ${Auth.current ? `<section class="card acct-row">${Auth.avatar(Auth.current, "lg")}<div class="grow"><b>${esc(Auth.current.name)}</b><div class="muted">${esc(Auth.current.school || "")}</div>${Auth.current.cloud ? `<div class="g-line">☁️ ${esc(t("cl.savedAs", { who: Auth.current.cloud.mobile ? "+91 " + Auth.current.cloud.mobile : Auth.current.cloud.gmail || "" }))}</div>` : ""}</div>
-      <div class="row gap wrap"><button class="btn btn-ghost" id="setAcct">👤 ${esc(t("auth.account"))}</button><button class="btn btn-primary" id="setLogout">🚪 ${esc(t("auth.logout"))}</button></div></section>` : ""}
-    ${School.settingsHtml()}
-    <div class="settings-grid">
-      <section class="card">
-        <div class="form-row"><label>${esc(t("schoolName"))}</label><input data-set="schoolName" value="${esc(s.schoolName)}" /></div>
-        <div class="grid-2">
-          <div class="form-row"><label>${esc(t("schoolAddress"))}</label><input data-set="schoolAddress" value="${esc(s.schoolAddress)}" /></div>
-          <div class="form-row"><label>${esc(t("udise"))}</label><input data-set="udise" value="${esc(s.udise || "")}" inputmode="numeric" /></div>
+  const sections = [
+    {
+      id: "account", icon: "👤", title: t("set.secAccount"), desc: c?.mobile ? "+91 " + c.mobile + (c.gmail ? " · " + c.gmail : "") : c?.gmail || t("set.secAccountDesc"),
+      keys: "account login pin mobile gmail logout password name खाते लॉगिन पिन मोबाईल नाव बाहेर पासवर्ड",
+      body: Auth.current ? `
+        <div class="acct-row">${Auth.avatar(Auth.current, "lg")}<div class="grow"><b>${esc(Auth.current.name)}</b><div class="muted">${esc(Auth.current.school || "")}</div>
+          ${online ? `<div class="g-line">☁️ ${esc(t("cl.savedAs", { who: c.mobile ? "+91 " + c.mobile : c.gmail || "" }))}</div>` : `<div class="g-line">📱 ${esc(t("set.deviceOnly"))}</div>`}</div></div>
+        <div class="set-btns">
+          ${!c && Cloud.available() ? `<button class="btn btn-google btn-lg" id="stAttach">☁️ ${esc(t("cl.attachTitle"))}</button>` : ""}
+          <button class="btn btn-ghost btn-lg" id="stEdit">✏️ ${esc(t("auth.editInfo"))}</button>
+          ${c && !c.mobile ? `<button class="btn btn-ghost btn-lg" id="stMobile">📱 ${esc(t("cl.addMobile"))}</button>` : ""}
+          ${!c || c.mobile ? `<button class="btn btn-ghost btn-lg" id="stPin">🔑 ${esc(t("auth.changePin"))}</button>` : ""}
+          ${c && !c.gmail && Cloud.googleOk() ? `<button class="btn btn-ghost btn-lg" id="stGmail">✉️ ${esc(t("cl.addGmail"))}</button>` : ""}
+          <button class="btn btn-ghost btn-lg" id="stSwitch">👥 ${esc(t("auth.switch"))}</button>
+          <button class="btn btn-primary btn-lg" id="setLogout">🚪 ${esc(t("auth.logout"))}</button>
         </div>
-        <div class="grid-2">
-          <div class="form-row"><label>${esc(t("teacherName"))}</label><input data-set="teacherName" value="${esc(s.teacherName)}" /></div>
-          <div class="form-row"><label>${esc(t("headmasterName"))}</label><input data-set="headmasterName" value="${esc(s.headmasterName)}" /></div>
-        </div>
-        <div class="grid-2">
-          <div class="form-row"><label>${esc(t("academicYear"))}</label><input data-set="academicYear" value="${esc(s.academicYear)}" /></div>
-          <div class="form-row"><label>${esc(t("language"))}</label>
-            <select data-set="lang"><option value="en" ${s.lang === "en" ? "selected" : ""}>English</option><option value="mr" ${s.lang === "mr" ? "selected" : ""}>मराठी</option></select></div>
-        </div>
-        <div class="form-row"><label>${esc(t("nameLang"))}</label>
-          <select data-set="nameLang"><option value="mr" ${(s.nameLang || "mr") === "mr" ? "selected" : ""}>मराठी (आरव सुनील पाटील)</option><option value="en" ${s.nameLang === "en" ? "selected" : ""}>English (AARAV SUNIL PATIL)</option></select></div>
-        <label class="check"><input type="checkbox" data-set="marathiDigits" ${s.marathiDigits ? "checked" : ""}/> ${esc(t("marathiDigits"))}</label>
-      </section>
-
-      <section class="card">
-        <h3>${esc(t("gradeScale"))}</h3>
-        <table class="table compact"><thead><tr><th>${esc(t("gradeLabel"))}</th><th>${esc(t("minPercent"))}</th><th></th></tr></thead><tbody id="gradeBody">${gradeRows()}</tbody></table>
-        <div class="row gap"><button class="btn btn-ghost btn-sm" id="addGrade">＋ ${esc(t("addGrade"))}</button><button class="btn btn-primary btn-sm" id="saveGrades">${esc(t("save"))}</button></div>
-        <div class="grid-2 mt">
-          <div class="form-row"><label>${esc(t("set.subjectPass"))}</label><input type="number" min="0" max="100" data-set="subjectPassPercent" value="${s.subjectPassPercent ?? 33}" /></div>
-          <div class="form-row"><label>${esc(t("overallPass"))}</label><input type="number" min="0" max="100" data-set="overallPassPercent" value="${s.overallPassPercent}" /></div>
-        </div>
-        <label class="check"><input type="checkbox" data-set="showRank" ${s.showRank !== false ? "checked" : ""}/> ${esc(t("set.showRank"))}</label>
-        <label class="check"><input type="checkbox" data-set="marathiGrades" ${s.marathiGrades !== false ? "checked" : ""}/> ${esc(t("set.marathiGrades"))}</label>
-        <button class="btn btn-ghost btn-sm" id="maGrades">↺ ${esc(t("set.mhGrades"))}</button>
-      </section>
-
-      <section class="card">
-        <h3>${esc(t("classesCount"))}</h3>
+        <button class="link-btn danger" id="stRemove">🗑 ${esc(t(c ? "cl.removeHere" : "auth.delete"))}</button>` : "",
+    },
+    {
+      id: "school", icon: "🏫", title: t("set.secSchool"), desc: s.schoolName ? s.schoolName + (School.id() ? " · " + t("set.joined") : "") : t("set.secSchoolDesc"),
+      keys: "school udise code teachers headmaster address year join शाळा कोड शिक्षक मुख्याध्यापक पत्ता वर्ष जोडा",
+      body: `${School.settingsHtml(true)}
+        <details class="set-sub" data-sub="schoolDetails"><summary>📝 ${esc(t("set.schoolDetails"))}</summary>
+          ${row(t("schoolName"), input("schoolName"))}
+          ${row(t("schoolAddress"), input("schoolAddress"))}
+          <div class="grid-2">${row(t("udise"), input("udise", 'inputmode="numeric" maxlength="11"'))}${row(t("academicYear"), input("academicYear"))}</div>
+          <div class="grid-2">${row(t("teacherName"), input("teacherName"))}${row(t("headmasterName"), input("headmasterName"))}</div>
+        </details>`,
+    },
+    {
+      id: "classes", icon: "📚", title: t("set.secClasses"), desc: App.state.classes.length ? App.state.classes.map(classLabel).join(", ") : t("set.secClassesDesc"),
+      keys: "class classes subject division teacher role add delete वर्ग इयत्ता तुकडी विषय वर्गशिक्षक जोडा हटवा",
+      body: `
+        <a class="btn btn-primary btn-lg btn-block" href="#me">✏️ ${esc(t("set.changeMine"))}</a>
+        <p class="muted small">${esc(t("set.changeMineHelp"))}</p>
         ${selectionBar(App.ui.sel.classes.size, [{ id: "selDelete", label: "🗑 " + t("deleteSelected"), cls: "btn-danger" }])}
         <ul class="plain-list">
-          ${App.state.classes.map((c) => `<li><label class="check grow"><input type="checkbox" data-sel="${c.id}" ${App.ui.sel.classes.has(c.id) ? "checked" : ""}/> ${esc(classLabel(c))} <small class="muted">· ${esc(c.role === "subject" ? t("cls.roleSubjectShort") : t("cls.roleClassShort"))}</small></label><button class="btn btn-ghost btn-sm" data-edit-class="${c.id}">✏️ ${esc(t("edit"))}</button></li>`).join("")}
+          ${App.state.classes.map((cl) => `<li><label class="check grow"><input type="checkbox" data-sel="${cl.id}" ${App.ui.sel.classes.has(cl.id) ? "checked" : ""}/> ${esc(classLabel(cl))} <small class="muted">· ${esc(cl.role === "subject" ? t("cls.roleSubjectShort") : t("cls.roleClassShort"))}</small></label><button class="btn btn-ghost btn-sm" data-edit-class="${cl.id}">✏️ ${esc(t("edit"))}</button></li>`).join("")}
         </ul>
-        <button class="btn btn-ghost btn-sm" data-add-class>＋ ${esc(t("addClass"))}</button>
-      </section>
-
-      <section class="card">
-        <h3>🎨 ${esc(t("theme.title"))}</h3>
-        <p class="muted small">${esc(t("theme.help"))}</p>
+        <button class="btn btn-ghost" data-add-class>＋ ${esc(t("addClass"))}</button>`,
+    },
+    {
+      id: "students", icon: "👨‍🎓", title: t("set.secStudents"), desc: t("set.secStudentsDesc"),
+      keys: "students import udise excel pdf register list names marathi upload विद्यार्थी यादी रजिस्टर नावे मराठी अपलोड आयात",
+      body: `<div class="set-btns">
+          <a class="btn btn-ghost btn-lg" href="#import">📥 ${esc(t("set.importUdise"))}</a>
+          <a class="btn btn-ghost btn-lg" href="#register">📋 ${esc(t("reg.title"))}${(App.state.register || []).length ? ` (${fmt(App.state.register.length)})` : ""}</a>
+          <a class="btn btn-ghost btn-lg" href="#students">👨‍🎓 ${esc(t("set.studentsPage"))}</a>
+        </div>
+        ${row(t("nameLang"), `<select data-set="nameLang"><option value="mr" ${(s.nameLang || "mr") === "mr" ? "selected" : ""}>मराठी (आरव सुनील पाटील)</option><option value="en" ${s.nameLang === "en" ? "selected" : ""}>English (AARAV SUNIL PATIL)</option></select>`)}`,
+    },
+    {
+      id: "marks", icon: "✏️", title: t("set.secMarks"), desc: t("set.secMarksDesc"),
+      keys: "marks entry voice sound speak read aloud mute volume roll गुण आवाज वाचा हजेरी आवाज म्यूट",
+      body: `${toggle("speakRoll", "🔊 " + t("entry.speak"))}
+        <p class="muted small">${esc(t("set.speakHelp"))}</p>
+        <div class="set-btns"><button class="btn btn-ghost" id="stVoiceTest">🔊 ${esc(t("set.voiceTest"))}</button><button class="btn btn-ghost" id="stVoiceHelp">❓ ${esc(t("set.voiceHow"))}</button></div>`,
+    },
+    {
+      id: "results", icon: "🖨️", title: t("set.secResults"), desc: t("set.secResultsDesc"),
+      keys: "result grade pass percent rank print marathi digits श्रेणी उत्तीर्ण टक्के क्रमांक निकाल छपाई मराठी आकडे",
+      body: `${toggle("showRank", t("set.showRank"), true)}
+        ${toggle("marathiGrades", t("set.marathiGrades"), true)}
+        ${toggle("marathiDigits", t("marathiDigits"))}
+        <div class="grid-2 mt">
+          ${row(t("set.subjectPass"), `<input type="number" min="0" max="100" data-set="subjectPassPercent" value="${s.subjectPassPercent ?? 33}" />`)}
+          ${row(t("overallPass"), `<input type="number" min="0" max="100" data-set="overallPassPercent" value="${s.overallPassPercent}" />`)}
+        </div>
+        <details class="set-sub" data-sub="grades"><summary>📊 ${esc(t("gradeScale"))}</summary>
+          <table class="table compact"><thead><tr><th>${esc(t("gradeLabel"))}</th><th>${esc(t("minPercent"))}</th><th></th></tr></thead><tbody id="gradeBody">${gradeRows()}</tbody></table>
+          <div class="row gap wrap"><button class="btn btn-ghost btn-sm" id="addGrade">＋ ${esc(t("addGrade"))}</button><button class="btn btn-primary btn-sm" id="saveGrades">${esc(t("save"))}</button>
+          <button class="btn btn-ghost btn-sm" id="maGrades">↺ ${esc(t("set.mhGrades"))}</button></div>
+        </details>`,
+    },
+    {
+      id: "look", icon: "🌐", title: t("set.secLook"), desc: (s.lang === "en" ? "English" : "मराठी") + " · " + t("theme." + (s.theme || "blue")) + " · " + t("textSize"),
+      keys: "language english marathi theme colour color look text size font big small भाषा इंग्रजी मराठी रंग रंगसंगती अक्षर आकार मोठे",
+      body: `<p class="auth-label">${esc(t("language"))}</p>
+        <div class="seg big"><button class="${s.lang === "mr" ? "active" : ""}" data-lang-pick="mr">मराठी</button><button class="${s.lang === "en" ? "active" : ""}" data-lang-pick="en">English</button></div>
+        <p class="auth-label mt">🔠 ${esc(t("textSize"))}</p>
+        <div class="seg big">${[[0.9, "अ"], [1, "अ"], [1.15, "अ"], [1.3, "अ"]].map(([v, l], i) => `<button class="${Math.abs((s.fontScale || 1) - v) < 0.05 ? "active" : ""}" data-font-pick="${v}" style="font-size:${0.85 + i * 0.2}rem">${l}</button>`).join("")}</div>
+        <p class="auth-label mt">🎨 ${esc(t("theme.title"))}</p>
         <div class="theme-grid">${THEMES.map((th) => `
           <button class="theme-sw ${(s.theme || "blue") === th.id ? "on" : ""}" data-theme-pick="${th.id}" aria-pressed="${(s.theme || "blue") === th.id}">
-            <span class="sw-dot th-${th.id}"><span></span></span><b>${esc(t("theme." + th.id))}</b></button>`).join("")}</div>
-      </section>
-
-      <section class="card">
-        <h3>${esc(t("backup"))}</h3>
-        <p class="muted small">🔒 ${esc(t(Auth.current?.cloud ? "cl.dataNote" : "dataNote"))}</p>
-        <div class="row gap wrap">
-          <button class="btn btn-primary" id="backup">💾 ${esc(t("backupDownload"))}</button>
-          <button class="btn btn-ghost" id="restore">♻️ ${esc(t("backupRestore"))}</button>
-          ${Auth.current?.cloud && Cloud.available() ? `<button class="btn btn-ghost" id="driveBackups">☁️ ${esc(t("cl.backupsTitle"))}</button>` : ""}
+            <span class="sw-dot th-${th.id}"><span></span></span><b>${esc(t("theme." + th.id))}</b></button>`).join("")}</div>`,
+    },
+    {
+      id: "backup", icon: "☁️", title: t("set.secBackup"), desc: online ? t("set.secBackupOn") : t("set.secBackupOff"),
+      keys: "backup restore online data delete reset download बॅकअप पुनर्संचय ऑनलाइन डेटा हटवा माहिती",
+      body: `<p class="note ${online ? "ok" : ""}">🔒 ${esc(t(online ? "cl.dataNote" : "dataNote"))}</p>
+        <div class="set-btns">
+          ${online ? `<button class="btn btn-primary btn-lg" id="driveBackups">☁️ ${esc(t("cl.backupsTitle"))}</button>` : ""}
+          <button class="btn ${online ? "btn-ghost" : "btn-primary"} btn-lg" id="backup">💾 ${esc(t("backupDownload"))}</button>
+          <button class="btn btn-ghost btn-lg" id="restore">♻️ ${esc(t("backupRestore"))}</button>
         </div>
-        ${Auth.current?.cloud && Cloud.available() ? `<p class="muted small">🗓️ ${esc(t("cl.autoBackupNote"))}</p>` : ""}
-        <hr />
-        <button class="btn btn-danger-ghost" id="reset">⚠️ ${esc(t("resetAll"))}</button>
-      </section>
-    </div>`;
+        ${online ? `<p class="muted small">🗓️ ${esc(t("cl.autoBackupNote"))}</p>` : ""}
+        <details class="set-sub danger" data-sub="danger"><summary>⚠️ ${esc(t("set.dangerZone"))}</summary><button class="btn btn-danger-ghost" id="reset">⚠️ ${esc(t("resetAll"))}</button></details>`,
+    },
+    {
+      id: "app", icon: "📱", title: t("set.secApp"), desc: native ? t("set.inApp") : t("set.secAppDesc"),
+      keys: "app android apk install download update phone share link ॲप डाउनलोड इन्स्टॉल अपडेट फोन लिंक",
+      body: `${native ? `<p class="note ok">✅ ${esc(t("set.inApp"))}</p>` : `<a class="btn btn-primary btn-lg btn-block" id="stApk" href="${APK_URL}" target="_blank" rel="noopener">⬇️ ${esc(t("set.getApk"))}</a>
+          <p class="muted small">${esc(t("set.apkHelp"))}</p>`}
+        ${!native && App.installPrompt ? `<button class="btn btn-ghost btn-lg btn-block" id="stInstall">➕ ${esc(t("set.installWeb"))}</button>` : ""}
+        <div class="set-btns">
+          <button class="btn btn-ghost btn-lg" id="stShareApp">💬 ${esc(t("set.shareApp"))}</button>
+          <button class="btn btn-ghost btn-lg" id="stUpdate">🔄 ${esc(t(native ? "set.updateApk" : "set.update"))}</button>
+        </div>`,
+    },
+    {
+      id: "help", icon: "❓", title: t("set.secHelp"), desc: t("set.secHelpDesc"),
+      keys: "help guide how question मदत मार्गदर्शन कसे प्रश्न",
+      body: `<div class="set-btns"><button class="btn btn-primary btn-lg" id="stHelp">📖 ${esc(t("set.openHelp"))}</button></div>
+        <ul class="set-faq">${["q1", "q2", "q3", "q4", "q5"].map((q) => `<li><details><summary>${esc(t("set.faq." + q))}</summary><p>${esc(t("set.faq." + q + "a"))}</p></details></li>`).join("")}</ul>`,
+    },
+  ].filter((x) => x.body);
+
+  root.innerHTML = `
+    <div class="page-head"><div><h2>⚙️ ${esc(t("nav.settings"))}</h2><p class="muted">${esc(t("set.intro"))}</p></div></div>
+    <div class="set-find"><span>🔍</span><input id="setFind" type="search" autocomplete="off" placeholder="${esc(t("set.findPh"))}" /></div>
+    <p class="muted center" id="setNone" hidden>${esc(t("set.none"))}</p>
+    <div class="set-list">${sections.map((x) => `
+      <details class="set-sec card" data-sec="${x.id}" data-keys="${esc(x.keys)}" ${App.ui.setOpen.has(x.id) ? "open" : ""}>
+        <summary><span class="set-ic">${x.icon}</span><span class="set-t"><b>${esc(x.title)}</b><small>${esc(x.desc || "")}</small></span><span class="set-chev">›</span></summary>
+        <div class="set-body">${x.body}</div>
+      </details>`).join("")}</div>`;
+
+  // sections stay open after a change is saved (the page is drawn again)
+  root.querySelectorAll(".set-sec, .set-sub[data-sub]").forEach((d) => {
+    const id = d.dataset.sec || "sub:" + d.dataset.sub;
+    if (d.dataset.sub && App.ui.setOpen.has(id)) d.open = true;
+    d.addEventListener("toggle", () => { d.open ? App.ui.setOpen.add(id) : App.ui.setOpen.delete(id); });
+  });
+  const find = root.querySelector("#setFind");
+  find.addEventListener("input", () => {
+    const q = find.value.trim().toLowerCase();
+    let n = 0;
+    root.querySelectorAll(".set-sec").forEach((d) => {
+      const hit = !q || (d.dataset.keys + " " + d.textContent).toLowerCase().includes(q);
+      d.hidden = !hit;
+      if (hit) n++;
+      if (q && hit) d.open = true;
+    });
+    root.querySelector("#setNone").hidden = n > 0;
+  });
+  const go = (id, fn) => root.querySelector("#" + id)?.addEventListener("click", fn);
+  go("stAttach", () => Auth.attachCloud());
+  go("stEdit", () => Auth.editInfo());
+  go("stMobile", () => Auth.cloudPin({ add: true }));
+  go("stPin", () => (c ? Auth.cloudPin() : Auth.changePin()));
+  go("stGmail", () => Auth.linkGmail());
+  go("stSwitch", () => Auth.logout());
+  go("stRemove", () => Auth.deleteAccount());
+  go("stVoiceTest", () => UI.speak(`${t("rollNo")} 12`, "Roll number 12"));
+  go("stVoiceHelp", () => { UI._voiceTold = false; UI.voiceHelp(native, false); });
+  go("stHelp", () => openHelp());
+  go("stInstall", async () => { const pr = App.installPrompt; if (!pr) return; App.installPrompt = null; pr.prompt(); await pr.userChoice.catch(() => {}); App.render(); });
+  go("stShareApp", () => School.sendCode(t("set.shareAppMsg", { u: (window.SRM_CONFIG?.webUrl || location.origin + location.pathname), a: APK_URL })));
+  go("stUpdate", async () => {
+    if (native) { window.open(APK_URL, "_blank"); return; }
+    UI.toast(t("set.updating"));
+    try { const r = await navigator.serviceWorker?.getRegistration(); await r?.update(); } catch (e) { /* reload anyway */ }
+    setTimeout(() => location.reload(), 800);
+  });
+  root.querySelectorAll("[data-font-pick]").forEach((b) => b.addEventListener("click", () => { s.fontScale = +b.dataset.fontPick; App.save(); App.applyFontScale(); App.render(); }));
+  root.querySelectorAll("[data-lang-pick]").forEach((b) => b.addEventListener("click", () => { s.lang = b.dataset.langPick; App.save(); App.render(); }));
 
   root.querySelectorAll("[data-set]").forEach((el) =>
     el.addEventListener("change", () => {
