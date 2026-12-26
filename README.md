@@ -249,6 +249,19 @@ None of these values is a secret: the rules in `firestore.rules` decide who can 
 limits (reads, writes, 1 GB of data) that are far above what a school needs. Mobile number + PIN and Gmail both work in the
 Android app too (Gmail there uses the phone's own Google sign-in – see "Android app: Gmail login" below).
 
+## One school, many teachers
+
+- The first teacher of a school adds it while signing up (name + UDISE) and gets a **6-digit school code**
+  (Settings → My school shows it again, with a button to send it on WhatsApp).
+- Other teachers type the school name or UDISE while signing up, pick it, type the code once – the school register's
+  student names come to their classes by themselves. Teachers who registered earlier use **Join your school**
+  on the dashboard or in Settings.
+- The class teacher's class list goes to the subject teachers of that class by itself (same students, same roll numbers).
+- A subject teacher's marks reach the class teacher by themselves within about half a minute – nobody types a mobile
+  number and there is no "check" button.
+- Only the school's own teachers can read its register, class lists and teachers list (see `firestore.rules`).
+  After updating the app, paste the whole `firestore.rules` again in Firebase → Firestore Database → Rules → Publish.
+
 ## Android app: Gmail login and updates – one-time setup
 
 The app signs every build with one fixed key, so a new APK installs as an update and Google recognises the app.

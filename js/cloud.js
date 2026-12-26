@@ -294,7 +294,12 @@ const Cloud = {
     return Cloud.fs("", {
       method: "POST",
       query: ":commit",
-      body: { writes: writes.map((w) => (w.del ? { delete: Cloud.full(w.del) } : { update: { name: Cloud.full(w.set), fields: Cloud.encFields(w.data) } })) },
+      // w.create: only if it does not exist yet; w.mask: change only these fields
+      body: { writes: writes.map((w) => (w.del ? { delete: Cloud.full(w.del) } : {
+        update: { name: Cloud.full(w.set), fields: Cloud.encFields(w.data) },
+        ...(w.create ? { currentDocument: { exists: false } } : {}),
+        ...(w.mask ? { updateMask: { fieldPaths: w.mask } } : {}),
+      })) },
     }).then((r) => r, (e) => { throw e; });
   },
   async listDocs(path) {
@@ -317,12 +322,24 @@ const Cloud = {
     return (Array.isArray(r) ? r : []).filter((x) => x.document).map((x) => ({ ...Cloud.decFields(x.document.fields), _id: x.document.name.split("/").pop() }));
   },
 
+  /** query: {from, parent?, where: [[field, op, value]], order?: field, limit?} – ops EQUAL, GREATER_THAN_OR_EQUAL, LESS_THAN, ARRAY_CONTAINS */
+  async query({ from, parent = "", where = [], order, limit }) {
+    const f = where.map(([field, op, value]) => ({ fieldFilter: { field: { fieldPath: field }, op, value: Cloud.enc(value) } }));
+    const q = { from: [{ collectionId: from }] };
+    if (f.length) q.where = f.length === 1 ? f[0] : { compositeFilter: { op: "AND", filters: f } };
+    if (order) q.orderBy = [{ field: { fieldPath: order } }];
+    if (limit) q.limit = limit;
+    const r = await Cloud.fs(parent, { method: "POST", query: ":runQuery", body: { structuredQuery: q } });
+    return (Array.isArray(r) ? r : []).filter((x) => x.document).map((x) => ({ ...Cloud.decFields(x.document.fields), _id: x.document.name.split("/").pop() }));
+  },
+
   /* ---------- a big JSON kept in pieces ---------- */
   uid() {
     return Cloud.account()?.cloud?.uid || Cloud._uid;
   },
+  /** "main" → my own blob; a full path ("schools/…/blobs/register") → that one */
   blobPath(name) {
-    return `users/${Cloud.uid()}/blobs/${name}`;
+    return name.includes("/") ? name : `users/${Cloud.uid()}/blobs/${name}`;
   },
   async saveBlob(name, obj, extra = {}) {
     const path = Cloud.blobPath(name);

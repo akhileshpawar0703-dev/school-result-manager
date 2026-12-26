@@ -1117,3 +1117,28 @@ body:not(.auth-mode) #authRoot { display: none; }
   .p-gc th, .p-gc td { padding: 2px 8px !important; }
   .p-gc caption { font-weight: 700; font-size: 9.5pt; padding-bottom: 2px; }
 }
+
+/* ---------- school picker, school card ---------- */
+.sc-pick { display: flex; flex-direction: column; gap: 6px; }
+.sc-results { display: flex; flex-direction: column; gap: 6px; margin: 2px 0 6px; }
+.sc-item, .sc-chosen { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 2px solid var(--line, #e2e8f0); border-radius: 14px; background: var(--card, #fff); text-align: left; font: inherit; cursor: pointer; }
+.sc-item:hover, .sc-item:focus { border-color: var(--primary-600); outline: none; }
+.sc-item > span:first-child, .sc-chosen > span:first-child { font-size: 26px; }
+.sc-item div, .sc-chosen div { flex: 1; display: flex; flex-direction: column; }
+.sc-item small, .sc-chosen small { color: var(--muted, #64748b); }
+.sc-item > span:last-child { font-size: 24px; color: var(--muted, #64748b); }
+.sc-chosen { border-color: var(--green); background: color-mix(in srgb, var(--green) 7%, transparent); cursor: default; }
+.sc-code { font-size: 40px; font-weight: 800; letter-spacing: 6px; text-align: center; padding: 14px; margin: 10px 0; border: 2px dashed var(--primary-600); border-radius: 16px; color: var(--primary-600); }
+.sc-coderow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sc-code-sm { font-size: 22px; letter-spacing: 3px; }
+.sc-teachers { list-style: none; padding: 0; margin: 6px 0 10px; display: flex; flex-direction: column; gap: 6px; }
+.sc-teachers li { display: flex; flex-direction: column; padding: 8px 12px; border-radius: 10px; background: var(--primary-50); }
+.sc-teachers small { color: var(--muted, #64748b); }
+.sc-banner { display: flex; align-items: center; gap: 12px; border: 2px solid var(--primary-600); }
+.sc-banner .grow { display: flex; flex-direction: column; }
+.sc-banner small { color: var(--muted, #64748b); }
+.sc-b-ic { font-size: 30px; }
+.std-btn.dim { opacity: .45; }
+.div-btn { display: inline-flex; flex-direction: column; align-items: center; }
+.div-taken { font-size: 11px; font-weight: 500; opacity: .85; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 600px) { .sc-banner { flex-wrap: wrap; } .sc-banner .btn { flex: 1; } }

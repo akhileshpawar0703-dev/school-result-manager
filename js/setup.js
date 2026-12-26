@@ -1,5 +1,6 @@
 /* First-time setup, right after a new registration: big buttons, one question per page.
-   1. About you – name, mobile number (and a PIN when the login was with Gmail), school, UDISE.
+   1. About you – name, mobile number (and a PIN when the login was with Gmail), your school: online accounts pick it
+      from the list (+ school code) and the school's student names come with it; a new school is added here.
    2. Class teacher of which class?  3. Which subjects in which other classes?  4. Ready – classes are made. */
 
 const SETUP_STDS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
@@ -27,6 +28,7 @@ function setupState() {
     udise: s.settings.udise || "",
     ct: null, // {std, div} | "none" | null
     rows: [], // [{std, div, subs: Set}]
+    sc: { q: "", results: [] }, // school picker (online accounts)
   });
 }
 
@@ -35,6 +37,7 @@ function viewSetup(root) {
   const W = setupState();
   const acc = Auth.account(Auth.current?.id) || {};
   const needPin = !!(acc.cloud && !acc.cloud.mobile);
+  const online = !!(acc.cloud && Cloud.available());
   const steps = ["me", "ct", "subj", "done"];
   const st = steps[W.step];
   const lang = s.settings.lang;
@@ -52,24 +55,30 @@ function viewSetup(root) {
           <div class="form-row"><label for="suPin">🔑 ${esc(t("cl.pin"))} *</label><input id="suPin" class="pin-input pin6" type="password" inputmode="numeric" maxlength="6" placeholder="••••••" value="${esc(W.pin)}" /></div>
           <div class="form-row"><label for="suPin2">${esc(t("auth.pinAgain"))} *</label><input id="suPin2" class="pin-input pin6" type="password" inputmode="numeric" maxlength="6" placeholder="••••••" value="${esc(W.pin2)}" /></div>
         </div><p class="muted small">💡 ${esc(t("setup.pinWhy"))}</p>` : ""}`}
+      ${online ? (School.id() ? `<p class="note ok">🏫 ${esc(s.settings.schoolName)} · UDISE ${esc(School.id())} ✓</p>` : `<div id="suSchoolBox">${School.pickerHtml(W.sc)}</div>`) : `
       <div class="form-row"><label for="suSchool">🏫 ${esc(t("auth.school"))} *</label><input id="suSchool" class="input-lg" value="${esc(W.school)}" /></div>
       <div class="form-row"><label for="suUdise">${esc(t("setup.udise"))}</label><input id="suUdise" class="input-lg" inputmode="numeric" maxlength="11" placeholder="27XXXXXXXXX" value="${esc(W.udise)}" /></div>
-      <p class="muted small">${esc(t("setup.udiseHelp"))}</p>
-      <a class="big-choice su-import" href="#import"><span>📥</span>${esc(t("setup.importFirst"))}<small>${esc(t("setup.importFirstHelp"))}</small></a>`;
+      <p class="muted small">${esc(t("setup.udiseHelp"))}</p>`}
+      ${!online || W.sc.mode === "new" ? `<a class="big-choice su-import" href="#import"><span>📥</span>${esc(t("setup.importFirst"))}<small>${esc(t("setup.importFirstHelp"))}</small></a>` : ""}`;
   } else if (st === "ct") {
     const sel = W.ct && W.ct !== "none" ? W.ct : null;
+    const regCls = typeof Register !== "undefined" ? Register.classes() : [];
+    const regStds = new Set(regCls.map((g) => String(classLevel(g.name))));
+    const divsOf = (n) => { const d = regCls.filter((g) => String(classLevel(g.name)) === n).map((g) => String(g.section || "").toUpperCase()); return d.length ? [...new Set(d)] : SETUP_DIVS; };
+    const taken = (n, d) => (School.on() ? School.classTeacher(classKey(n, d)) : null);
     body = `
       <div class="setup-hero"><span class="su-ic">👩‍🏫</span><div><h3>${esc(t("setup.ctTitle"))}</h3><p class="muted">${esc(t("setup.ctHelp"))}</p></div></div>
       <p class="auth-label">${esc(t("setup.pickStd"))}</p>
-      <div class="std-grid">${SETUP_STDS.map((n) => `<button class="std-btn ${sel?.std === n ? "on" : ""}" data-std="${n}"><small>${esc(t("setup.std"))}</small><b>${esc(stdLabel(n))}</b></button>`).join("")}</div>
+      <div class="std-grid">${SETUP_STDS.map((n) => `<button class="std-btn ${sel?.std === n ? "on" : ""} ${regStds.size && !regStds.has(n) ? "dim" : ""}" data-std="${n}"><small>${esc(t("setup.std"))}</small><b>${esc(stdLabel(n))}</b></button>`).join("")}</div>
       ${sel ? `<p class="auth-label">${esc(t("setup.pickDiv"))}</p>
-        <div class="div-row">${SETUP_DIVS.map((d) => `<button class="div-btn ${sel.div === d ? "on" : ""}" data-div="${d}">${esc(divLabel(d))}</button>`).join("")}</div>
-        <p class="note ok">✔ ${esc(t("setup.ctPicked", { c: `${stdLabel(sel.std)}${sel.div ? " – " + sel.div : ""}` }))}</p>` : ""}
+        <div class="div-row">${divsOf(sel.std).map((d) => { const tk = taken(sel.std, d); return `<button class="div-btn ${sel.div === d ? "on" : ""}" data-div="${d}">${esc(divLabel(d))}${tk ? `<small class="div-taken">👩‍🏫 ${esc(tk.name)}</small>` : ""}</button>`; }).join("")}</div>
+        ${taken(sel.std, sel.div) ? `<p class="note warn">⚠ ${esc(t("sc.ctTaken", { t: taken(sel.std, sel.div).name }))}</p>` : ""}
+        <p class="note ok">✔ ${esc(t("setup.ctPicked", { c: `${stdLabel(sel.std)}${sel.div ? " – " + sel.div : ""}` }))}${regCls.length ? " · " + esc(t("sc.namesReady", { n: fmt((App.state.register || []).filter((r) => classKey(r.class, r.section) === classKey(sel.std, sel.div)).length) })) : ""}</p>` : ""}
       <button class="big-none ${W.ct === "none" ? "on" : ""}" id="suNone">🙅 ${esc(t("setup.ctNone"))}</button>`;
   } else if (st === "subj") {
     const rowHtml = (r, i) => {
       const level = classLevel(r.std);
-      const names = defaultSubjectNames(level, lang);
+      const names = School.subjectNames(classKey(r.std, r.div)) || defaultSubjectNames(level, lang);
       return `<div class="su-row ${r.subs.size ? "on" : ""}">
         <div class="su-row-head">
           <select data-rstd="${i}" class="input-lg">${SETUP_STDS.map((n) => `<option value="${n}" ${r.std === n ? "selected" : ""}>${esc(t("setup.std"))} ${esc(stdLabel(n))}</option>`).join("")}</select>
@@ -117,14 +126,21 @@ function viewSetup(root) {
     W.name = $("suName").value.trim().replace(/\s+/g, " ");
     if ($("suMobile")) W.mobile = Auth.cleanMobile($("suMobile").value);
     if ($("suPin")) { W.pin = $("suPin").value; W.pin2 = $("suPin2").value; }
-    W.school = $("suSchool").value.trim();
-    W.udise = $("suUdise").value.replace(/\D/g, "");
+    if ($("suSchool")) { W.school = $("suSchool").value.trim(); W.udise = $("suUdise").value.replace(/\D/g, ""); }
+    if ($("suSchoolBox")) School.collect(root, W.sc);
   };
+  if ($("suSchoolBox")) {
+    const box = $("suSchoolBox");
+    const draw = () => { collect(); viewSetup(root); };
+    School.bindPicker(box, W.sc, draw);
+  }
   root.querySelectorAll("input").forEach((el) => el.addEventListener("input", () => { el.classList.remove("invalid"); $("suErr").textContent = ""; }));
   $("suMobile")?.addEventListener("input", (e) => { e.target.value = Auth.cleanMobile(e.target.value); });
   root.querySelectorAll(".pin6").forEach((el) => el.addEventListener("input", () => { el.value = el.value.replace(/\D/g, "").slice(0, 6); }));
   root.querySelectorAll("[data-std]").forEach((b) => b.addEventListener("click", () => {
     W.ct = { std: b.dataset.std, div: W.ct && W.ct !== "none" ? W.ct.div : "" };
+    const regDivs = (typeof Register !== "undefined" ? Register.classes() : []).filter((g) => String(classLevel(g.name)) === b.dataset.std).map((g) => String(g.section || "").toUpperCase());
+    if (regDivs.length && !regDivs.includes(W.ct.div)) W.ct.div = regDivs.length === 1 ? regDivs[0] : "";
     viewSetup(root);
   }));
   root.querySelectorAll("[data-div]").forEach((b) => b.addEventListener("click", () => { W.ct.div = b.dataset.div; viewSetup(root); }));
@@ -134,8 +150,8 @@ function viewSetup(root) {
     W.rows.push({ std: last ? last.std : W.ct && W.ct !== "none" ? W.ct.std : "5", div: "", subs: new Set() });
     viewSetup(root);
   });
-  root.querySelectorAll("[data-rstd]").forEach((sel) => sel.addEventListener("change", () => { const r = W.rows[+sel.dataset.rstd]; r.std = sel.value; r.subs = new Set([...r.subs].filter((n) => defaultSubjectNames(classLevel(r.std), lang).includes(n))); viewSetup(root); }));
-  root.querySelectorAll("[data-rdiv]").forEach((sel) => sel.addEventListener("change", () => { W.rows[+sel.dataset.rdiv].div = sel.value; }));
+  root.querySelectorAll("[data-rstd]").forEach((sel) => sel.addEventListener("change", () => { const r = W.rows[+sel.dataset.rstd]; r.std = sel.value; r.subs = new Set([...r.subs].filter((n) => (School.subjectNames(classKey(r.std, r.div)) || defaultSubjectNames(classLevel(r.std), lang)).includes(n))); viewSetup(root); }));
+  root.querySelectorAll("[data-rdiv]").forEach((sel) => sel.addEventListener("change", () => { const r = W.rows[+sel.dataset.rdiv]; r.div = sel.value; if (School.subjectNames(classKey(r.std, r.div))) viewSetup(root); }));
   root.querySelectorAll("[data-rdel]").forEach((b) => b.addEventListener("click", () => { W.rows.splice(+b.dataset.rdel, 1); viewSetup(root); }));
   root.querySelectorAll("[data-rsub]").forEach((c) => c.addEventListener("change", () => {
     const r = W.rows[+c.dataset.rsub];
@@ -161,8 +177,10 @@ function viewSetup(root) {
         if (!/^\d{6}$/.test(W.pin)) return bad(t("cl.errPin"), "suPin");
         if (W.pin !== W.pin2) return bad(t("auth.errPin2"), "suPin2");
       }
-      if (W.school.length < 2) return bad(t("setup.errSchool"), "suSchool");
-      if (W.udise && W.udise.length !== 11) return bad(t("setup.errUdise"), "suUdise");
+      if (!online) {
+        if (W.school.length < 2) return bad(t("setup.errSchool"), "suSchool");
+        if (W.udise && W.udise.length !== 11) return bad(t("setup.errUdise"), "suUdise");
+      }
       if (needPin) {
         // the Gmail login also gets mobile number + PIN (Android app, colleagues find the teacher by number)
         e.target.disabled = true;
@@ -178,7 +196,22 @@ function viewSetup(root) {
         }
       }
       s.settings.teacherName = W.name;
-      s.settings.schoolName = W.school;
+      if (online && !School.id()) {
+        // join the school (or add it): its student names come here now
+        e.target.disabled = true;
+        $("suErr").textContent = "⏳ " + t("sc.joining");
+        try {
+          const r = await School.submit(root, W.sc);
+          if (r.created) W.newCode = r.code;
+        } catch (err) {
+          e.target.disabled = false;
+          return bad(err.message || Cloud.errText(err), err.field);
+        }
+        $("suErr").textContent = "";
+        W.school = s.settings.schoolName;
+        W.udise = s.settings.udise;
+      }
+      s.settings.schoolName = W.school || s.settings.schoolName;
       s.settings.udise = W.udise || s.settings.udise || "";
       if (W.mobile) s.settings.mobile = W.mobile;
       Auth.update(Auth.current.id, { name: W.name, school: W.school });
@@ -227,13 +260,18 @@ function setupMake(W) {
     cls.mySubjects = x.role === "subject" ? cls.subjects.filter((sub) => x.subs.includes(sub.name)).map((sub) => sub.id) : [];
     if (!first || (x.role === "class" && first.role !== "class")) first = cls;
   }
+  // student names: the class teacher's list, else the school register
+  const filled = School.fillClasses();
+  if (School.on()) School.useClassLists();
   sortClasses(s.classes);
-  if (first) s.activeClassId = first.id;
+  if (first) s.activeClassId = App.state.classes.find((c) => c === first)?.id || first.id;
   s.settings.setupDone = true;
   s.settings.wizardDone = true;
   App.setup = null;
   App.save();
   location.hash = "#dashboard";
   App.render();
-  UI.toast(t("setup.made"));
+  UI.toast(filled ? t("sc.madeFilled", { n: fmt(filled) }) : t("setup.made"), "ok");
+  if (W.newCode) School.showCode(W.newCode);
+  if (School.on()) SchoolSync.run({ force: true });
 }

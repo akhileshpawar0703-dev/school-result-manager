@@ -39,5 +39,54 @@ service cloud.firestore {
         && request.resource.data.fromUid == request.auth.uid;
       allow delete: if request.auth != null && resource.data.fromUid == request.auth.uid;
     }
+
+    // ---------- one school, many teachers ----------
+    function signedIn() { return request.auth != null; }
+    function schoolDoc(u) { return /databases/$(database)/documents/schools/$(u); }
+    function isMember(u) { return signedIn() && exists(/databases/$(database)/documents/schools/$(u)/members/$(request.auth.uid)); }
+
+    // the school itself: name and UDISE only (any teacher can find it by name or UDISE to join)
+    match /schools/{u} {
+      allow get, list: if signedIn();
+      allow create: if signedIn() && u.matches('[0-9]{11}')
+        && request.resource.data.udise == u && request.resource.data.by == request.auth.uid;
+      // a teacher of the school may only move the "something changed" counter
+      allow update: if isMember(u) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['v']);
+
+      // the school code: only the school's teachers see it; made together with the school by the one who added it
+      match /secret/{doc} {
+        allow read: if isMember(u);
+        allow create: if signedIn() && !exists(schoolDoc(u)) && getAfter(schoolDoc(u)).data.by == request.auth.uid;
+        allow update: if isMember(u);
+      }
+
+      // the teachers: joining needs the right school code
+      match /members/{m} {
+        allow read: if isMember(u);
+        allow create: if signedIn() && m == request.auth.uid
+          && request.resource.data.code == getAfter(/databases/$(database)/documents/schools/$(u)/secret/code).data.code;
+        allow update: if signedIn() && m == request.auth.uid && isMember(u);
+        allow delete: if signedIn() && (m == request.auth.uid || get(schoolDoc(u)).data.by == request.auth.uid);
+      }
+
+      // the school register (all students): only the school's teachers
+      match /blobs/{rest=**} {
+        allow read, write: if isMember(u);
+      }
+
+      // each class teacher's class list: the school's teachers read it, only that class teacher writes it
+      match /classes/{c} {
+        allow read: if isMember(u);
+        allow create: if isMember(u) && request.resource.data.by == request.auth.uid;
+        allow update: if isMember(u) && resource.data.by == request.auth.uid && request.resource.data.by == request.auth.uid;
+        allow delete: if isMember(u) && resource.data.by == request.auth.uid;
+      }
+    }
+
+    // "new marks for you": a time stamp a subject teacher leaves for the class teacher (no marks in it)
+    match /pings/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if signedIn() && request.resource.data.from == request.auth.uid;
+    }
   }
 }

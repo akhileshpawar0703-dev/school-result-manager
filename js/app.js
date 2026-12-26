@@ -394,6 +394,7 @@ function viewDashboard(root, cls) {
       </div>
       <div class="dh-art" aria-hidden="true">${ART.school(t("auth.schoolSign"))}</div>
     </section>
+    ${School.bannerHtml()}
     <div id="inboxSlot">${Inbox.html()}</div>
     ${roleAskHtml(cls)}
     ${cls ? meCardHtml() + stepsHtml + statsHtml : (s.register || []).length ? `<div class="card empty big">👩‍🏫<p>${esc(t("me.intro"))}</p><a class="btn btn-primary btn-lg" href="#me">${esc(t("me.title"))}</a></div>` : noClassHtml()}
@@ -411,6 +412,7 @@ function viewDashboard(root, cls) {
     <p class="muted small center mt">🔒 ${esc(t(Auth.current?.cloud ? "cl.dataNote" : "dataNote"))}</p>`;
   root.querySelectorAll("[data-add-class]").forEach((b) => b.addEventListener("click", () => openClassModal()));
   root.querySelector("[data-wizard]")?.addEventListener("click", () => { App.wizard = null; viewWizard(root); });
+  School.bindBanner(root);
   root.querySelector("#dashHelp").addEventListener("click", openHelp);
   bindRoleAsk(root, cls);
   root.querySelector("#meEdit")?.addEventListener("click", () => { App.ui.me = null; location.hash = "#me"; });
@@ -1371,6 +1373,7 @@ function viewSettings(root) {
     <div class="page-head"><h2>${esc(t("nav.settings"))}</h2></div>
     ${Auth.current ? `<section class="card acct-row">${Auth.avatar(Auth.current, "lg")}<div class="grow"><b>${esc(Auth.current.name)}</b><div class="muted">${esc(Auth.current.school || "")}</div>${Auth.current.cloud ? `<div class="g-line">☁️ ${esc(t("cl.savedAs", { who: Auth.current.cloud.mobile ? "+91 " + Auth.current.cloud.mobile : Auth.current.cloud.gmail || "" }))}</div>` : ""}</div>
       <div class="row gap wrap"><button class="btn btn-ghost" id="setAcct">👤 ${esc(t("auth.account"))}</button><button class="btn btn-primary" id="setLogout">🚪 ${esc(t("auth.logout"))}</button></div></section>` : ""}
+    ${School.settingsHtml()}
     <div class="settings-grid">
       <section class="card">
         <div class="form-row"><label>${esc(t("schoolName"))}</label><input data-set="schoolName" value="${esc(s.schoolName)}" /></div>
@@ -1488,6 +1491,7 @@ function viewSettings(root) {
     UI.download(`school-result-backup-${d}.json`, JSON.stringify(App.state, null, 2), "application/json");
   });
   root.querySelector("#driveBackups")?.addEventListener("click", () => Cloud.openBackups());
+  School.bindSettings(root);
   root.querySelectorAll("[data-theme-pick]").forEach((b) => b.addEventListener("click", () => {
     s.theme = b.dataset.themePick;
     App.save();

@@ -5,8 +5,11 @@
    marks/<my id>_<class id> with my subjects' marks, updated a few seconds after every change.
    Only that class teacher (and I) can read it – Firestore's rules (firestore.rules) check this.
 
-   Class teacher: the app looks for documents addressed to them (when the result opens, after each save and every
-   2 minutes) and brings the marks into the class result by itself – nothing to connect, no file to open. */
+   With the school joined (school.js) the class teacher is found by itself – nobody types a mobile number.
+
+   Class teacher: every subject teacher's save also touches pings/<class teacher> (one tiny document). The class
+   teacher's app looks at it every 30 seconds while open (and when the app comes back to the screen) and brings
+   the new marks into the class result by itself – no button, nothing to connect, no file to open. */
 
 const SchoolSync = {
   out: {},        // classId -> {state: ok | wait | err, at, err}
@@ -84,6 +87,8 @@ const SchoolSync = {
         subjects: mySubjectsOf(cls).map((x) => x.name).join(", "), payload: JSON.stringify(p), updatedAt: Date.now(),
       },
     }]);
+    // "new marks for you" – separately, so marks are saved even if the Firebase rules are older than this app
+    Cloud.commit([{ set: `pings/${to}`, data: { at: Date.now(), from: SchoolSync.me() } }]).catch(() => {});
     const first = m.to !== to;
     memo[cls.id] = { hash, to, at: Date.now() };
     SchoolSync.setMemo(memo);
@@ -170,12 +175,13 @@ const SchoolSync = {
   },
 
   /* ================= when ================= */
-  /** after every save to the cloud, every 2 minutes, and when the results open */
-  async run({ force = false, fresh = false } = {}) {
+  /** after every save to the cloud, when a subject teacher sent marks (ping), and when the results open */
+  async run({ force = false, fresh = false, look = false } = {}) {
     if (!SchoolSync.live()) return;
-    if (SchoolSync.busy) { SchoolSync.again = true; SchoolSync.againForce = SchoolSync.againForce || force; return; }
+    if (SchoolSync.busy) { SchoolSync.again = true; SchoolSync.againForce = SchoolSync.againForce || force; SchoolSync.againLook = SchoolSync.againLook || look; return; }
     SchoolSync.busy = true;
     try {
+      if (School.on()) await School.tick({ force });
       const shared = [];
       for (const cls of App.state.classes) {
         if (cls.role === "subject" && !cls.ct?.uid && cls.ct?.key) await SchoolSync.resolve(cls).catch(() => {});
@@ -189,7 +195,8 @@ const SchoolSync = {
       }
       for (const cls of shared) UI.toast(t("ss.sharedNow", { c: classLabel(cls), t: cls.ct.name || cls.ct.key }));
       const now = Date.now();
-      if (App.state.classes.some((c) => isClassTeacher(c)) && (force || now - SchoolSync.lastIn > (fresh ? 10000 : 60000))) {
+      // marks addressed to me: when told (ping), when the result opens, and every 10 minutes just in case
+      if (App.state.classes.some((c) => isClassTeacher(c)) && (force || look || now - SchoolSync.lastIn > (fresh ? 10000 : 600000))) {
         SchoolSync.lastIn = now;
         if (!(await SchoolSync.checkIn({ force }))) SchoolSync.lastIn = 0; // was typing: look again soon
       }
@@ -199,15 +206,44 @@ const SchoolSync = {
       SchoolSync.busy = false;
       SchoolSync.paint();
       if (SchoolSync.again) {
-        const f = SchoolSync.againForce;
-        SchoolSync.again = SchoolSync.againForce = false;
-        setTimeout(() => SchoolSync.run({ force: f }), 400);
+        const f = SchoolSync.againForce, l = SchoolSync.againLook;
+        SchoolSync.again = SchoolSync.againForce = SchoolSync.againLook = false;
+        setTimeout(() => SchoolSync.run({ force: f, look: l }), 400);
       }
     }
   },
+  /** every 30 s while the app is on the screen: two tiny reads (my ping, the school's version) */
+  async poll() {
+    if (!SchoolSync.live() || document.hidden || SchoolSync.busy) return;
+    const now = Date.now();
+    if (now - (SchoolSync._polled || 0) < 8000) return;
+    SchoolSync._polled = now;
+    try {
+      let look = false;
+      if (App.state.classes.some((c) => !c.notMine && isClassTeacher(c))) {
+        let p = null;
+        try { p = await Cloud.getDoc(`pings/${SchoolSync.me()}`); SchoolSync.noPing = false; } catch (e) { if (/403/.test(e.code)) SchoolSync.noPing = true; }
+        const k = `srm_ping:${Auth.current?.id || ""}`;
+        // Firebase rules not updated yet (no pings): look at the marks themselves every minute, as before
+        if (SchoolSync.noPing && now - SchoolSync.lastIn > 60000) look = true;
+        else if (p?.at && String(p.at) !== localStorage.getItem(k)) {
+          look = true;
+          try { localStorage.setItem(k, String(p.at)); } catch (e) { /* looks again next time */ }
+        }
+      }
+      if (look) await SchoolSync.run({ look: true });
+      else if (School.on()) await School.tick();
+    } catch (e) { console.warn("poll", e); }
+  },
   init() {
     clearInterval(SchoolSync._tick);
-    SchoolSync._tick = setInterval(() => { if (!document.hidden) SchoolSync.run(); }, 120000);
+    SchoolSync._tick = setInterval(() => SchoolSync.poll(), 30000);
+    if (!SchoolSync._vis) {
+      SchoolSync._vis = true;
+      document.addEventListener("visibilitychange", () => { if (!document.hidden) setTimeout(() => SchoolSync.poll(), 300); });
+      window.addEventListener("online", () => setTimeout(() => SchoolSync.poll(), 1000));
+    }
+    setTimeout(() => SchoolSync.poll(), 2500);
   },
 
   /** the class teacher's mobile number / Gmail → their online id */
@@ -241,8 +277,7 @@ const SchoolSync = {
       const me = Auth.account(Auth.current.id).cloud;
       return `<section class="ss-box" data-ssbox="${cls.id}">
         <div class="ss-head"><span class="ss-ic">📥</span>
-          <div class="ss-main"><b>${esc(t("ss.inTitle"))}</b><small>${esc(t(cls.links.length ? "ss.inHelpOn" : "ss.inHelp", { key: me.mobile ? "+91 " + me.mobile : me.gmail || "" }))}</small></div>
-          <div class="ss-btns"><button class="btn btn-ghost btn-sm" data-ss="check">⟳ ${esc(t("ss.check"))}</button></div></div>
+          <div class="ss-main"><b>${esc(t("ss.inTitle"))}</b><small>${esc(t(cls.links.length ? "ss.inHelpOn" : School.on() ? "ss.inHelpSchool" : "ss.inHelp", { key: me.mobile ? "+91 " + me.mobile : me.gmail || "" }))}</small></div></div>
         ${items ? `<ul class="ss-list">${items}</ul>` : ""}
         ${conn}</section>`;
     }
@@ -256,6 +291,13 @@ const SchoolSync = {
       : o.state === "wait" ? `<p class="ss-status">⏳ ${esc(t("ss.sending"))}</p>`
       : (o.at || memo?.at) ? `<p class="ss-status ok">✓ ${esc(t("ss.sentAt", { time: SchoolSync.time(o.at || memo.at), t: who }))}</p>`
       : `<p class="ss-status">⏳ ${esc(t("ss.willSend"))}</p>`;
+    if (School.on()) {
+      const st2 = !to ? `<p class="ss-status">⏳ ${esc(t("ss.ctNotYet", { c: classLabel(cls) }))}</p>` : st;
+      return `<section class="ss-box" data-ssbox="${cls.id}">
+        <div class="ss-head"><span class="ss-ic">🔄</span>
+          <div class="ss-main"><b>${esc(t("ss.outTitle"))}</b><small>${esc(to ? t("ss.outSchool", { t: who }) : t("ss.outHelp"))}</small></div></div>
+        ${st2}${to ? conn : ""}</section>`;
+    }
     return `<section class="ss-box" data-ssbox="${cls.id}">
       <div class="ss-head"><span class="ss-ic">🔄</span>
         <div class="ss-main"><b>${esc(t("ss.outTitle"))}</b><small>${esc(t("ss.outHelp"))}</small></div></div>
