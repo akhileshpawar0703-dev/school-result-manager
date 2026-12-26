@@ -191,8 +191,14 @@ function viewSetup(root) {
           const d = Auth.db(); d.lastMobile = W.mobile; Auth.saveDb(d);
           localStorage.removeItem(`srm_dir:${a.id}`);
         } catch (err) {
-          e.target.disabled = false;
-          return bad(/EMAIL_EXISTS/.test(err.code) ? t("setup.mobileTaken") : Cloud.errText(err), /EMAIL_EXISTS/.test(err.code) ? "suMobile" : null);
+          if (Cloud.enumBlocked(err)) {
+            // a Firebase setting blocks it – do not stop the teacher: Gmail login works, PIN can be added later
+            s.settings.teacherMobile = W.mobile;
+            UI.toast(t("setup.pinLater"), "warn");
+          } else {
+            e.target.disabled = false;
+            return bad(/EMAIL_EXISTS/.test(err.code) ? t("setup.mobileTaken") : Cloud.errText(err), /EMAIL_EXISTS/.test(err.code) ? "suMobile" : null);
+          }
         }
       }
       s.settings.teacherName = W.name;

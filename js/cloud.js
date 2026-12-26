@@ -87,6 +87,8 @@ const Cloud = {
     if (/USER_DISABLED/.test(c)) return t("cl.errDisabled");
     if (/FEDERATED_USER_ID_ALREADY_LINKED|CREDENTIAL_ALREADY_IN_USE/.test(c)) return t("cl.errLinked");
     if (/CREDENTIAL_TOO_OLD|TOKEN_EXPIRED/.test(c)) return t("cl.errOld");
+    // adding mobile + PIN to a Gmail login: blocked by Firebase's "Email enumeration protection" (same error code)
+    if (Cloud.enumBlocked(e)) return t("cl.errEnumProt");
     if (/OPERATION_NOT_ALLOWED/.test(c)) return t(e?.via === "google" ? "cl.errSetupGoogle" : "cl.errSetupMobile");
     if (c === "401" || c === "login") return t("cl.errSession");
     return t("cl.errOther", { e: e?.message || c });
@@ -105,6 +107,7 @@ const Cloud = {
   idtk(method, body) {
     return Cloud.post(`${IDTK}/accounts:${method}?key=${Cloud.cfg().apiKey}`, body).catch((e) => {
       e.via = method === "signInWithIdp" ? "google" : "mobile"; // which login way, for the message
+      e.method = method;
       throw e;
     });
   },
@@ -148,6 +151,9 @@ const Cloud = {
     return out;
   },
   /** a new PIN (after checking the old one, or right after a Gmail login) */
+  enumBlocked(e) {
+    return /OPERATION_NOT_ALLOWED/.test(String(e?.code) + " " + String(e?.message)) && (e?.method === "update" || /verify the new email/i.test(String(e?.message)));
+  },
   async setPin(m, pin) {
     const r = await Cloud.idtk("update", { idToken: await Cloud.token(), email: Cloud.mobileEmail(m), password: Cloud.pinPass(m, pin), returnSecureToken: true });
     const out = Cloud.took(r);

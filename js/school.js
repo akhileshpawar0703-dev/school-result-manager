@@ -79,7 +79,7 @@ const School = {
   },
   memberData(code) {
     const a = Auth.account(Auth.current.id);
-    return { uid: School.me(), name: App.state.settings.teacherName || a.name || "", mobile: a.cloud?.mobile || "", code, joinedAt: Date.now(), updatedAt: Date.now(), ...School.roles() };
+    return { uid: School.me(), name: App.state.settings.teacherName || a.name || "", mobile: a.cloud?.mobile || App.state.settings.teacherMobile || "", code, joinedAt: Date.now(), updatedAt: Date.now(), ...School.roles() };
   },
   newCode() {
     const a = new Uint32Array(1);
@@ -223,7 +223,7 @@ const School = {
   },
   async publishMe() {
     const memo = School.memo();
-    const data = { name: App.state.settings.teacherName || Auth.current?.name || "", mobile: Auth.account(Auth.current.id)?.cloud?.mobile || "", ...School.roles() };
+    const data = { name: App.state.settings.teacherName || Auth.current?.name || "", mobile: Auth.account(Auth.current.id)?.cloud?.mobile || App.state.settings.teacherMobile || "", ...School.roles() };
     const h = sha256(JSON.stringify(data));
     if (memo.me === h) return;
     await Cloud.commit([{ set: School.path(`members/${School.me()}`), data: { ...data, updatedAt: Date.now() }, mask: [...Object.keys(data), "updatedAt"] }]);
