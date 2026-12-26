@@ -1,5 +1,5 @@
 /* Service worker: lets the app open offline after the first visit */
-const CACHE = "srm-v19";
+const CACHE = "srm-v20";
 const SHELL = [
   "./", "index.html", "css/style.css", "manifest.webmanifest", "icons/icon.svg",
   "js/i18n.js", "js/store.js", "js/icons.js", "js/art.js", "js/config.js", "js/auth.js", "js/cloudauth.js", "js/cloud.js", "js/calc.js", "js/ui.js", "js/excel.js", "js/tableocr.js", "js/ocr.js", "js/native.js", "js/entry.js", "js/schoolimport.js", "js/translit.js", "js/register.js", "js/resultview.js", "js/xlformat.js", "js/share.js", "js/school.js", "js/schoolsync.js", "js/send.js", "js/me.js", "js/setup.js", "vendor/pdfjs/pdf.min.js", "vendor/pdfjs/pdf.worker.min.js", "models/digits-model.json", "models/digits-model-b.json", "js/print.js", "js/app.js",

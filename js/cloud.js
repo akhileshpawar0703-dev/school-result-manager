@@ -87,7 +87,7 @@ const Cloud = {
     if (/USER_DISABLED/.test(c)) return t("cl.errDisabled");
     if (/FEDERATED_USER_ID_ALREADY_LINKED|CREDENTIAL_ALREADY_IN_USE/.test(c)) return t("cl.errLinked");
     if (/CREDENTIAL_TOO_OLD|TOKEN_EXPIRED/.test(c)) return t("cl.errOld");
-    if (/OPERATION_NOT_ALLOWED/.test(c)) return t("cl.errSetup");
+    if (/OPERATION_NOT_ALLOWED/.test(c)) return t(e?.via === "google" ? "cl.errSetupGoogle" : "cl.errSetupMobile");
     if (c === "401" || c === "login") return t("cl.errSession");
     return t("cl.errOther", { e: e?.message || c });
   },
@@ -103,7 +103,10 @@ const Cloud = {
     return j;
   },
   idtk(method, body) {
-    return Cloud.post(`${IDTK}/accounts:${method}?key=${Cloud.cfg().apiKey}`, body);
+    return Cloud.post(`${IDTK}/accounts:${method}?key=${Cloud.cfg().apiKey}`, body).catch((e) => {
+      e.via = method === "signInWithIdp" ? "google" : "mobile"; // which login way, for the message
+      throw e;
+    });
   },
   /** a login answer → {uid, idToken, refresh, email, name, picture, isNew} and the key is kept in memory */
   took(r) {
