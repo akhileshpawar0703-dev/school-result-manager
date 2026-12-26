@@ -284,7 +284,7 @@ const School = {
   },
   _fill() {
     let n = 0;
-    for (const c of App.state.classes) {
+    for (const c of [...App.state.classes]) { // a copy: filling a class sorts the list
       if (c.notMine || c.students.length) continue;
       const k = classKey(c.name, c.division);
       const d = School.classes[k];
