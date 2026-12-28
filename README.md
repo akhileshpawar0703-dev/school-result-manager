@@ -249,6 +249,16 @@ None of these values is a secret: the rules in `firestore.rules` decide who can 
 limits (reads, writes, 1 GB of data) that are far above what a school needs. Mobile number + PIN and Gmail both work in the
 Android app too (Gmail there uses the phone's own Google sign-in – see "Android app: Gmail login" below).
 
+## Own columns for each subject (इ. ९ वी / १० वी formats)
+
+- Marks page → choose the सत्र → ⚙️ on any subject: rename, add, delete and reorder columns; "out of" marks,
+  "counts as" (रूपांतर, e.g. typed out of 10 counts out of 5), a heading above columns (लेखी, अंतर्गत, इतिहास …),
+  "note only" columns (time, distance – not in the total), and which सत्र a column belongs to.
+- New इ. ९ वी / १० वी classes get ready formats (भाषा, गणित, विज्ञान व तंत्रज्ञान, सामाजिक शास्त्रे,
+  आरोग्य व शारीरिक शिक्षण, जलसुरक्षा, संरक्षणशास्त्र); existing 9th/10th classes: "इ. ९–१० नमुने वापरा".
+- The subject sheet (screen, PDF, Excel with formulas) shows one सत्र or वार्षिक: both सत्र side by side,
+  (अ+ब), सरासरी and श्रेणी. The final result keeps its layout, without आकारिक / संकलित for these subjects.
+
 ## One school, many teachers
 
 - The first teacher of a school adds it while signing up (name + UDISE) and gets a **6-digit school code**

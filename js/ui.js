@@ -93,7 +93,7 @@ const UI = {
   },
 
   /** Open a modal. body: HTML string. Returns the modal element. */
-  modal({ title, body, actions = [], wide = false, onOpen }) {
+  modal({ title, body, actions = [], wide = false, onOpen, sticky = false }) {
     const root = document.getElementById("modalRoot");
     const wrap = document.createElement("div");
     wrap.className = "modal-backdrop";
@@ -119,7 +119,7 @@ const UI = {
       foot.appendChild(b);
     });
     wrap.querySelector("[data-close]").addEventListener("click", close);
-    wrap.addEventListener("mousedown", (e) => { if (e.target === wrap) close(); });
+    wrap.addEventListener("mousedown", (e) => { if (e.target === wrap && !sticky) close(); }); // sticky: a tap outside does not lose the edits
     wrap.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
     root.appendChild(wrap);
     const first = wrap.querySelector("input, select, textarea");

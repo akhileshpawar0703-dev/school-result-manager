@@ -56,7 +56,9 @@ const Print = {
     const rows = computeResults(cls, s).sort((a, b) => sortByRoll(a.student, b.student));
     const pages = [];
     for (const sub of cls.subjects.filter((x) => subjectIds.includes(x.id))) {
-      for (const term of cls.terms.filter((x) => termIds.includes(x.id))) {
+      // own columns with every सत्र chosen: one वार्षिक sheet (सत्र side by side, (अ+ब), सरासरी)
+      const year = sub.custom && termIds.length > 1 && cls.terms.every((x) => termIds.includes(x.id));
+      for (const term of year ? [{ id: "year", name: t("cfg.year") }] : cls.terms.filter((x) => termIds.includes(x.id))) {
         const tt = evalTitles(cls, sub, term);
         pages.push(`
           <div class="p-page p-fmt p-eval">
@@ -64,7 +66,7 @@ const Print = {
             <div class="f-title2">${esc(tt.title)}</div>
             <div class="f-line">${esc(tt.line)}</div>
             ${specToHtml(buildEvalSpec(cls, sub, term, rows), "p-table p-result p-format p-evaltable")}
-            <div class="p-gcs">${gradeCountHtml(cls, rows, term.id, sub.id)}</div>
+            ${term.id === "year" ? "" : `<div class="p-gcs">${gradeCountHtml(cls, rows, term.id, sub.id)}</div>`}
             ${Print.signatures([t("ml.subjectTeacher"), t("headmaster")])}
           </div>`);
       }
@@ -108,7 +110,7 @@ const Print = {
       names.push(nm);
     }
     const head2 = `<tr>${cls.terms.map(() => names.map((n) => `<th>${esc(n)}</th>`).join("") + `<th>${esc(t("total"))}</th><th>${esc(t("grade"))}</th>`).join("")}</tr>`;
-    const body = cls.subjects.map((sub) => `<tr><td class="left"><b>${esc(sub.name)}</b><div class="p-max">${partGroups(sub).map((c) => fmt(c.max)).join(" + ")} = ${fmt(subjectMax(sub))}</div></td>
+    const body = cls.subjects.map((sub) => `<tr><td class="left"><b>${esc(sub.name)}</b><div class="p-max">${sub.custom ? esc(String(subjectMaxLabel(sub, cls.terms))) : `${partGroups(sub).map((c) => fmt(c.max)).join(" + ")} = ${fmt(subjectMax(sub))}`}</div></td>
       ${cls.terms.map((tm) => {
         const sr = r.terms[tm.id].subjects[sub.id];
         const parts = [];

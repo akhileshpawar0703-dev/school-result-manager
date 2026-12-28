@@ -1236,8 +1236,9 @@ function viewEvalEntry(root, cls) {
   const subs = mySubjectsOf(cls);
   const sub = subs.find((x) => x.id === App.ui.tableSubject) || subs[0];
   App.ui.tableSubject = sub.id;
-  if (!cls.terms.some((tm) => tm.id === App.ui.tableTerm)) App.ui.tableTerm = cls.terms[0].id;
-  const term = cls.terms.find((x) => x.id === App.ui.tableTerm);
+  const yearOk = sub.custom && cls.terms.length > 1; // own columns: both सत्र side by side, (अ+ब), सरासरी
+  if (!cls.terms.some((tm) => tm.id === App.ui.tableTerm) && !(yearOk && App.ui.tableTerm === "year")) App.ui.tableTerm = cls.terms[0].id;
+  const term = App.ui.tableTerm === "year" ? { id: "year", name: t("cfg.year") } : cls.terms.find((x) => x.id === App.ui.tableTerm);
   const rows = computeResults(cls, s.settings).sort((a, b) => sortByRoll(a.student, b.student));
   const spec = buildEvalSpec(cls, sub, term, rows);
   const tt = evalTitles(cls, sub, term);
@@ -1255,7 +1256,7 @@ function viewEvalEntry(root, cls) {
 
   root.innerHTML = `
     <div class="page-head">
-      <div><h2>📋 ${esc(t("fmt.evalSheet"))}</h2><p class="muted">${esc(classLabel(cls))}</p></div>
+      <div><h2>📋 ${esc(t(sub.custom ? "cfg.sheet" : "fmt.evalSheet"))}</h2><p class="muted">${esc(classLabel(cls))}</p></div>
       <div class="row gap wrap">
         <button class="btn btn-ghost" id="tblBack">← ${esc(t("entry.menu"))}</button>
         <button class="btn btn-ghost" id="undoBtn">↶ ${esc(t("undo"))}</button>
@@ -1265,9 +1266,9 @@ function viewEvalEntry(root, cls) {
     </div>
     <div class="toolbar">
       <select id="evSub">${subs.map((x) => `<option value="${x.id}" ${x.id === sub.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
-      <div class="seg seg-lg">${cls.terms.map((tm) => `<button data-tterm="${tm.id}" class="${tm.id === term.id ? "active" : ""}">${esc(tm.name)}</button>`).join("")}</div>
+      <div class="seg seg-lg">${cls.terms.map((tm) => `<button data-tterm="${tm.id}" class="${tm.id === term.id ? "active" : ""}">${esc(tm.name)}</button>`).join("")}${yearOk ? `<button data-tterm="year" class="${term.id === "year" ? "active" : ""}">📅 ${esc(t("cfg.year"))}</button>` : ""}</div>
       <div class="spacer"></div>
-      <button class="btn btn-ghost btn-sm" id="evParts">⚙️ ${esc(t("fmt.changeTools"))}</button>
+      <button class="btn btn-ghost btn-sm" id="evParts">⚙️ ${esc(t(sub.custom ? "cfg.gear" : "fmt.changeTools"))}</button>
     </div>
     <div class="note">⌨️ ${esc(t("fmt.gridHelp"))}</div>
     <div class="card no-pad">
@@ -1278,9 +1279,14 @@ function viewEvalEntry(root, cls) {
   const sheet = root.querySelector("#sheet");
   const refreshRow = (sid) => {
     const r = computeResults({ ...cls, students: cls.students.filter((x) => x.id === sid) }, s.settings)[0];
-    const sr = r.terms[term.id].subjects[sub.id];
     const row = sheet.querySelector(`tr[data-sid="${sid}"]`);
     const put = (k, v) => { const el = row.querySelector(`[data-k="${k}"]`); if (el) el.textContent = v === undefined || v === "" ? "" : typeof v === "number" ? fmt(v) : v; };
+    if (sub.custom) {
+      // own columns: every worked-out cell of this row (रूपांतर, heading totals, सत्र / वार्षिक totals, सरासरी, श्रेणी)
+      for (const c of buildEvalSpec(cls, sub, term, [r]).body[0].cells) if (c.k) put(c.k, c.t);
+      return;
+    }
+    const sr = r.terms[term.id].subjects[sub.id];
     put("ak", sr.groups.ak);
     put("sa", sr.groups.sa);
     put("total", sr.entered ? sr.total : "");
@@ -1349,9 +1355,10 @@ function viewEvalEntry(root, cls) {
   root.querySelector("#evSub").addEventListener("change", (e) => { App.ui.tableSubject = e.target.value; App.render(); });
   root.querySelector("#undoBtn").addEventListener("click", App.doUndo);
   root.querySelector("#tblBack").addEventListener("click", () => { App.ui.tableSubject = null; Entry.state().mode = null; App.render(); });
-  root.querySelector("#evX").addEventListener("click", () => exportEvalSheets(cls, [sub.id], [term.id]));
-  root.querySelector("#evP").addEventListener("click", () => Print.evalSheets(cls, [sub.id], [term.id]));
-  root.querySelector("#evParts").addEventListener("click", () => openClassModal(cls, { openSubject: sub.id }));
+  const termIds = term.id === "year" ? cls.terms.map((x) => x.id) : [term.id];
+  root.querySelector("#evX").addEventListener("click", () => exportEvalSheets(cls, [sub.id], termIds));
+  root.querySelector("#evP").addEventListener("click", () => Print.evalSheets(cls, [sub.id], termIds));
+  root.querySelector("#evParts").addEventListener("click", () => (sub.custom ? Columns.open(cls, sub.id, term.id === "year" ? cls.terms[0].id : term.id) : openClassModal(cls, { openSubject: sub.id })));
   setTimeout(() => cellAt(0, 0)?.focus(), 60);
 }
 

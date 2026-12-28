@@ -37,14 +37,28 @@ function computeResults(cls, settings) {
     for (const term of cls.terms) {
       const tr = { subjects: {}, total: 0, max: 0, entered: 0, needed: 0 };
       for (const sub of cls.subjects) {
-        const sr = { comps: {}, total: 0, max: subjectMax(sub), entered: 0, absent: false };
-        for (const comp of sub.components) {
+        const comps = compsFor(sub, term.id);
+        const counted = comps.filter((c) => !c.info); // a note column (time, distance …) is not in the total
+        const sr = { comps: {}, total: 0, max: subjectMax(sub, term.id), entered: 0, absent: false, cgroups: {} };
+        for (const comp of comps) {
           const v = m[colKey(term.id, sub.id, comp.id)];
           sr.comps[comp.id] = v;
+          if (comp.info) continue;
           if (v === "AB") { sr.entered++; sr.absent = true; }
-          else if (typeof v === "number") { sr.entered++; sr.total += v; }
+          else if (typeof v === "number") { sr.entered++; sr.total += partValue(comp, v); }
         }
-        sr.complete = sr.entered === sub.components.length;
+        sr.total = round2(sr.total);
+        sr.none = !counted.length; // this subject has nothing in this सत्र
+        sr.complete = !sr.none && sr.entered === counted.length;
+        // own columns: total of each heading (इतिहास, भूगोल, अंतर्गत …)
+        for (const g of sub.custom ? colGroups(sub, term.id) : []) {
+          let sum = 0, n = 0, ab = 0;
+          for (const c of g.comps) {
+            const v = sr.comps[c.id];
+            if (v === "AB") { n++; ab++; } else if (typeof v === "number") { n++; sum += partValue(c, v); }
+          }
+          sr.cgroups[g.name] = n === 0 ? undefined : ab === n ? "AB" : round2(sum);
+        }
         // आकारिक / संकलित totals (sum of their tools / parts); "AB" when every entered part is AB
         sr.groups = {};
         for (const g of partGroups(sub)) {
@@ -58,7 +72,7 @@ function computeResults(cls, settings) {
         sr.percent = sr.max ? round2((sr.total / sr.max) * 100) : 0;
         sr.grade = sr.complete ? gradeFor(sr.percent, settings.grades) : "";
         tr.subjects[sub.id] = sr;
-        tr.needed += sub.components.length;
+        tr.needed += counted.length;
         tr.entered += sr.entered;
         if (sub.inTotal !== false) { tr.total += sr.total; tr.max += sr.max; }
       }
@@ -145,7 +159,7 @@ function computeStats(cls, rows, settings) {
       if (!vals.length) continue;
       const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
       subjectStats.push({
-        term, subject: sub, maxMarks: subjectMax(sub), appeared: vals.length, absent, pass, fail: vals.length - pass,
+        term, subject: sub, maxMarks: subjectMax(sub, term.id), appeared: vals.length, absent, pass, fail: vals.length - pass,
         avg: round2(avg), max: Math.max(...vals), min: Math.min(...vals),
         passPercent: round2((pass / vals.length) * 100),
       });

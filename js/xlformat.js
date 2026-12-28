@@ -247,13 +247,13 @@ function addResultSheet(wb, cls, rows, refs, name) {
     XL.put(ws, 6, col, null); XL.put(ws, 7, col, null);
     XL.merge(ws, 5, col, 7, col);
   });
-  const totalMax = cls.subjects.filter((x) => x.inTotal !== false).reduce((a, x) => a + subjectMax(x), 0);
+  const totalMax = classMaxLabel(cls);
   for (const o of subCols) {
     for (let cc = o.c0; cc <= o.cGr; cc++) XL.put(ws, 5, cc, null, { fill: o.band });
     XL.put(ws, 5, o.c0, o.sub.name, { ...H, fill: o.band, size: 11 });
     XL.merge(ws, 5, o.c0, 5, o.cGr);
     o.gs.forEach((g, i) => { XL.put(ws, 6, o.gCols[i], g.name, { ...H, rot: true, fill: o.band }); XL.put(ws, 7, o.gCols[i], g.max, { bold: true, fill: o.band }); });
-    XL.put(ws, 6, o.cTot, t("total"), { ...H, rot: true, fill: o.band }); XL.put(ws, 7, o.cTot, subjectMax(o.sub), { bold: true, fill: o.band });
+    XL.put(ws, 6, o.cTot, t("total"), { ...H, rot: true, fill: o.band }); XL.put(ws, 7, o.cTot, subjectMaxLabel(o.sub, cls.terms), { bold: true, fill: o.band });
     XL.put(ws, 6, o.cGr, t("grade"), { ...H, rot: true, fill: o.band }); XL.put(ws, 7, o.cGr, null, { fill: o.band });
   }
   XL.put(ws, 5, cAll, t("total"), { ...H, rot: true }); XL.merge(ws, 5, cAll, 6, cAll); XL.put(ws, 7, cAll, totalMax, { bold: true });
@@ -284,8 +284,9 @@ function addResultSheet(wb, cls, rows, refs, name) {
           XL.put(ws, r, o.gCols[i], src ? { formula: `${XL.quote(link.sheet)}!${src}`, result: val } : val, { fill: o.band });
         });
         const gRefs = o.gCols.map((cc) => XL.ref(r, cc));
-        XL.put(ws, r, o.cTot, { formula: XL.sumFormula(gRefs), result: sr.entered ? sr.total : "" }, { bold: true, fill: o.band });
-        XL.put(ws, r, o.cGr, { formula: XL.gradeFormula(XL.ref(r, o.cTot), subjectMax(o.sub)), result: sr.complete ? sr.grade : "" }, { bold: true, fill: o.band });
+        // own columns (no आकारिक / संकलित): the सत्र total itself
+        XL.put(ws, r, o.cTot, gRefs.length ? { formula: XL.sumFormula(gRefs), result: sr.entered ? sr.total : "" } : sr.entered ? sr.total : "", { bold: true, fill: o.band });
+        XL.put(ws, r, o.cGr, { formula: XL.gradeFormula(XL.ref(r, o.cTot), subjectMax(o.sub, term.id)), result: sr.complete ? sr.grade : "" }, { bold: true, fill: o.band });
         if (o.sub.inTotal !== false) totRefs.push(XL.ref(r, o.cTot));
       }
       XL.put(ws, r, cAll, { formula: XL.sumFormula(totRefs), result: tr.entered ? tr.total : "" }, { bold: true });
@@ -361,7 +362,14 @@ async function exportEvalSheets(cls, subjectIds, termIds, share = false) {
   const used = new Set();
   const subs = cls.subjects.filter((x) => subjectIds.includes(x.id));
   const terms = cls.terms.filter((x) => termIds.includes(x.id));
-  for (const sub of subs) for (const term of terms) addEvalSheet(wb, cls, sub, term, rows, XL.sheetName(`${sub.name} (${term.name})`, used));
+  for (const sub of subs) {
+    if (sub.custom) {
+      // own columns: the school's format; every सत्र chosen = one वार्षिक sheet with (अ+ब) and सरासरी
+      const year = terms.length > 1 && terms.length === cls.terms.length;
+      if (year) Columns.addSheet(wb, cls, sub, rows, terms, XL.sheetName(`${sub.name} (${t("cfg.year")})`, used));
+      else for (const term of terms) Columns.addSheet(wb, cls, sub, rows, [term], XL.sheetName(`${sub.name} (${term.name})`, used));
+    } else for (const term of terms) addEvalSheet(wb, cls, sub, term, rows, XL.sheetName(`${sub.name} (${term.name})`, used));
+  }
   const hidden = wb.addWorksheet("srm");
   hidden.state = "hidden";
   hidden.getCell(1, 1).value = "School Result Manager – do not edit";

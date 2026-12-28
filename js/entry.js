@@ -15,7 +15,9 @@ const Entry = {
     const sub = cls.subjects.find((s) => s.id === e.subjectId);
     if (!sub) return null;
     if (!cls.terms.some((tm) => tm.id === e.termId)) e.termId = cls.terms[0]?.id;
-    if (!sub.components.some((c) => c.id === e.compId)) e.compId = sub.components[0]?.id;
+    const comps = compsFor(sub, e.termId);
+    if (!comps.some((c) => c.id === e.compId)) e.compId = comps[0]?.id;
+    if (!e.compId) return null; // nothing to enter for this subject in this सत्र
     return getColumn(cls, colKey(e.termId, sub.id, e.compId));
   },
   progress(cls, col) {
@@ -31,7 +33,8 @@ const Entry = {
     let n = 0;
     for (const st of cls.students) {
       const m = cls.marks[st.id] || {};
-      if (sub.components.every((c) => (m[colKey(termId, sub.id, c.id)] ?? "") !== "")) n++;
+      const comps = compsFor(sub, termId).filter((c) => !c.info);
+      if (comps.length && comps.every((c) => (m[colKey(termId, sub.id, c.id)] ?? "") !== "")) n++;
     }
     return n;
   },
@@ -96,14 +99,18 @@ function viewEntryHub(root, cls) {
         <div class="subj-grid">
           ${subjects.map((x) => {
             const n = Entry.subjectProgress(cls, x, termId);
-            return `<button class="subj-card ${x.id === e.subjectId ? "active" : ""}" data-subj="${x.id}">
+            const parts = x.custom
+              ? `${fmt(compsFor(x, termId).filter((c) => !c.info).length)} ${esc(t("cfg.cols"))} · ${esc(t("total"))} ${fmt(subjectMax(x, termId))}`
+              : partGroups(x).map((c) => `${esc(c.name)} ${fmt(c.max)}`).join(" + ");
+            return `<div class="subj-wrap"><button class="subj-card ${x.id === e.subjectId ? "active" : ""}" data-subj="${x.id}">
               <b>${esc(x.name)}</b>
-              <small>${partGroups(x).map((c) => `${esc(c.name)} ${fmt(c.max)}`).join(" + ")}</small>
+              <small>${parts}</small>
               <span class="mini-prog"><i style="width:${total ? (n / total) * 100 : 0}%"></i></span>
               <small>${fmt(n)} / ${fmt(total)} ${esc(t("entry.done"))}</small>
-            </button>`;
+            </button><button class="subj-gear" data-cols="${x.id}" title="${esc(t("cfg.gear"))}" aria-label="${esc(t("cfg.gear"))}">⚙️</button></div>`;
           }).join("")}
         </div>
+        ${classLevel(cls.name) >= 9 && subjects.some((x) => !x.custom && secFormatFor(x.name)) ? `<p class="note small mt">📐 ${esc(t("cfg.secNote"))} <button class="btn btn-primary btn-sm" id="toSec">${esc(t("cfg.secUse"))}</button></p>` : ""}
         ${(() => {
           const old = subjects.filter(isTotalsSubject);
           return old.length ? `<p class="note small mt">⚠️ ${esc(t("fmt.oldSubjects", { s: old.map((x) => x.name).join(", ") }))} <button class="btn btn-primary btn-sm" id="toTools">📋 ${esc(t("fmt.convert"))}</button></p>` : "";
@@ -115,10 +122,10 @@ function viewEntryHub(root, cls) {
     <section class="card hub-step ${col ? "" : "locked"}">
       <div class="hub-num">4</div>
       <div class="grow">
-        <h3>${esc(t("entry.chooseWay"))}${col ? ` – <span class="accent">${esc(col.name)}</span> <small class="muted">/ ${fmt(col.max)}</small>` : ""}</h3>
+        <h3>${esc(t("entry.chooseWay"))}${col ? ` – <span class="accent">${esc(col.name)}</span> <small class="muted">${col.info ? esc(t("cfg.infoShort")) : "/ " + fmt(col.max)}</small>` : ""}</h3>
         ${col ? "" : `<p class="muted">👆 ${esc(t("entry.pickFirst"))}</p>`}
         <div class="way-grid">
-          ${sub && sub.components.length > 1 ? `<button class="way-card way-main" data-way="sheet"><span>📋</span><div><b>${esc(t("fmt.waySheet"))}</b><small>${esc(t("fmt.waySheetHelp", { s: sub.name, n: fmt(sub.components.length) }))}</small></div></button>` : ""}
+          ${sub && compsFor(sub, termId).length > 1 ? `<button class="way-card way-main" data-way="sheet"><span>📋</span><div><b>${esc(t("fmt.waySheet"))}</b><small>${esc(t("fmt.waySheetHelp", { s: sub.name, n: fmt(compsFor(sub, termId).length) }))}</small></div></button>` : ""}
           <button class="way-card" data-way="roll" ${col ? "" : "disabled"}><span>⌨️</span><div><b>${esc(t("entry.wayRoll"))}</b><small>${esc(t("entry.wayRollHelp"))}</small></div></button>
           <button class="way-card" data-way="upload" ${col ? "" : "disabled"}><span>📄</span><div><b>${esc(t("entry.wayUpload"))}</b><small>${esc(t("entry.wayUploadHelp"))}</small></div></button>
           <button class="way-card" data-way="scan" ${col ? "" : "disabled"}><span>📷</span><div><b>${esc(t("entry.wayScan"))}</b><small>${esc(t("entry.wayScanHelp"))}</small></div></button>
@@ -129,6 +136,8 @@ function viewEntryHub(root, cls) {
 
   root.querySelector("#hubHelp").addEventListener("click", openHelp);
   root.querySelector("#toTools")?.addEventListener("click", () => convertToTools(cls, subjects.filter(isTotalsSubject)));
+  root.querySelectorAll("[data-cols]").forEach((b) => b.addEventListener("click", () => Columns.open(cls, b.dataset.cols, termId)));
+  root.querySelector("#toSec")?.addEventListener("click", () => Columns.useSecFormats(cls, subjects.filter((x) => !x.custom && secFormatFor(x.name))));
   root.querySelectorAll("[data-grp]").forEach((b) => b.addEventListener("click", () => {
     // आकारिक / संकलित: go to its first part that still has empty marks
     const comps = sub.components.filter((c) => partGroup(c) === b.dataset.grp);
@@ -168,10 +177,12 @@ function viewEntryHub(root, cls) {
     e.termId = termId;
     // first part that still has empty marks
     const sb = cls.subjects.find((x) => x.id === e.subjectId);
-    const firstEmpty = sb.components.find((c) => Entry.progress(cls, getColumn(cls, colKey(termId, sb.id, c.id))) < total);
-    e.compId = (firstEmpty || sb.components[0]).id;
+    const comps = compsFor(sb, termId);
+    if (!comps.length) { e.subjectId = null; UI.toast(t("cfg.noneThisTerm"), "warn"); return App.render(); }
+    const firstEmpty = comps.find((c) => Entry.progress(cls, getColumn(cls, colKey(termId, sb.id, c.id))) < total);
+    e.compId = (firstEmpty || comps[0]).id;
     App.render();
-    setTimeout(() => document.querySelector(sb.components.length > 1 ? "[data-comp]" : ".way-grid")?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
+    setTimeout(() => document.querySelector(comps.length > 1 ? "[data-comp]" : ".way-grid")?.scrollIntoView({ behavior: "smooth", block: "center" }), 50);
   }));
   root.querySelectorAll("[data-way]").forEach((b) => b.addEventListener("click", () => {
     const way = b.dataset.way;
@@ -195,11 +206,13 @@ function partPickerHtml(cls, sub, termId, compId, total) {
   const lang = currentLang();
   const gs = partGroups(sub);
   const progress = (c) => Entry.progress(cls, getColumn(cls, colKey(termId, sub.id, c.id)));
-  if (!gs.every((g) => g.id === "ak" || g.id === "sa")) {
-    // a subject with its own parts
-    if (sub.components.length < 2) return "";
+  if (sub.custom || !gs.every((g) => g.id === "ak" || g.id === "sa")) {
+    // a subject with its own columns (⚙️): one button per column of this सत्र, under its heading
+    const comps = compsFor(sub, termId);
+    if (comps.length < 2) return "";
     return `<h3 class="mt">${esc(t("entry.choosePart"))} – <span class="accent">${esc(sub.name)}</span></h3>
-      <div class="seg seg-lg">${sub.components.map((c) => `<button data-comp="${c.id}" class="${c.id === compId ? "active" : ""}">${esc(c.name)} <small>(${fmt(c.max)}) · ${fmt(progress(c))}/${fmt(total)}</small></button>`).join("")}</div>`;
+      <div class="sub-opts">${comps.map((c) => `<button class="sub-opt ${c.id === compId ? "active" : ""} ${c.info ? "info" : ""}" data-comp="${c.id}">${c.group ? `<small class="opt-grp">${esc(c.group)}</small>` : ""}<b>${esc(c.name)}</b><small>${c.info ? esc(t("cfg.infoShort")) : esc(t("fmt.outOf", { n: fmt(c.max) })) + (isConverted(c) ? " → " + fmt(compOut(c)) : "")} · ${fmt(progress(c))}/${fmt(total)}</small></button>`).join("")}</div>
+      <p class="small muted mt">🧮 ${esc(t("fmt.autoCalc"))}</p>`;
   }
   const cur = sub.components.find((c) => c.id === compId) || sub.components[0];
   const curG = partGroup(cur);
@@ -266,7 +279,7 @@ function viewRollEntry(root, cls) {
   root.innerHTML = `
     <div class="re-top">
       <button class="btn btn-ghost" id="reBack">← ${esc(t("entry.menu"))}</button>
-      <div class="re-title"><b>${esc(sub.name)}</b><span class="muted">${esc(classLabel(cls))} · ${esc(t("fmt.outOf", { n: fmt(sub.max) }))}</span></div>
+      <div class="re-title"><b>${esc(sub.name)}</b><span class="muted">${esc(classLabel(cls))} · ${sub.info ? esc(t("cfg.infoShort")) : esc(t("fmt.outOf", { n: fmt(sub.max) }))}</span></div>
       <label class="check small"><input type="checkbox" id="reSpeak" ${e.speak ? "checked" : ""}/> 🔊 ${esc(t("entry.speak"))}</label>
     </div>
     <div class="re-progress"><div id="reBar"></div></div>
@@ -278,7 +291,7 @@ function viewRollEntry(root, cls) {
       <div class="re-name" id="reName"></div>
       <div class="re-input-row">
         <input id="reInput" class="re-input" inputmode="decimal" enterkeyhint="next" autocomplete="off" aria-label="${esc(t("entry.typeMark"))}" />
-        <span class="re-max">/ ${fmt(sub.max)}</span>
+        <span class="re-max">${sub.info ? "" : "/ " + fmt(sub.max)}</span>
       </div>
       <div class="re-msg" id="reMsg">${esc(t("entry.pressEnter"))}</div>
       <div class="re-calc" id="reCalc"></div>
@@ -438,7 +451,7 @@ function viewRollSummary(root, cls, sub) {
   const ab = rows.filter((st) => cls.marks[st.id]?.[sub.id] === "AB");
   const done = rows.length - empty.length;
   // the next part of this subject that still has empty marks (next tool, then लेखी / तोंडी)
-  const comps = sub.subject.components;
+  const comps = compsFor(sub.subject, sub.term.id);
   const at = comps.findIndex((c) => c.id === sub.comp.id);
   const next = [...comps.slice(at + 1), ...comps.slice(0, at)].find((c) => rows.some((st) => (cls.marks[st.id]?.[colKey(sub.term.id, sub.subject.id, c.id)] ?? "") === ""));
   root.innerHTML = `

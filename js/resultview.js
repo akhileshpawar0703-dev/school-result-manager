@@ -105,7 +105,7 @@ function buildResultSpec(cls, rows, { selectable = false, sel = null, screen = f
   const showRank = screen && s.showRank !== false;
   const showResult = screen || !!annualExamTerm(cls);
   const nT = cls.terms.length;
-  const totalMax = cls.subjects.filter((x) => x.inTotal !== false).reduce((a, x) => a + subjectMax(x), 0);
+  const totalMax = classMaxLabel(cls);
   const head1 = [], head2 = [], head3 = [];
   const fixed = (o) => head1.push({ rs: 3, ...o });
   if (selectable) fixed({ h: `<input type="checkbox" id="selAll" ${rows.length && rows.every((r) => sel.has(r.student.id)) ? "checked" : ""}/>`, t: "", c: "chk" });
@@ -117,10 +117,10 @@ function buildResultSpec(cls, rows, { selectable = false, sel = null, screen = f
   cls.subjects.forEach((sub, si) => {
     const band = ` band-${si % 6}`;
     const gs = partGroups(sub);
-    head1.push({ t: sub.name, cs: gs.length + 2, c: "sub-h" + band, h: screen && gs.every((g) => g.id === "ak" || g.id === "sa") ? `<button class="sub-open" data-open-eval="${sub.id}" title="${esc(t("fmt.openSheet"))}">${esc(sub.name)} <span>📋</span></button>` : undefined });
+    head1.push({ t: sub.name, cs: gs.length + 2, c: "sub-h" + band, h: screen && (sub.custom || gs.every((g) => g.id === "ak" || g.id === "sa")) ? `<button class="sub-open" data-open-eval="${sub.id}" title="${esc(t("fmt.openSheet"))}">${esc(sub.name)} <span>📋</span></button>` : undefined });
     for (const g of gs) { head2.push({ t: g.name, c: "rot" + band }); head3.push({ t: g.max, c: "max" + band }); }
     head2.push({ t: t("total"), c: "rot tot-h" + band }, { t: t("grade"), c: "rot gr-h" + band });
-    head3.push({ t: subjectMax(sub), c: "max" + band }, { t: "", c: "max" + band });
+    head3.push({ t: subjectMaxLabel(sub, cls.terms), c: "max" + band }, { t: "", c: "max" + band });
   });
   head1.push({ t: t("total"), rs: 2, c: "rot all-h" }, { t: t("fmt.percent"), rs: 2, c: "rot all-h" }, { t: t("grade"), rs: 3, c: "rot gr-h all-h" });
   head3.push({ t: totalMax, c: "max" }, { t: 100, c: "max" });
@@ -190,6 +190,8 @@ function evalLayout(sub) {
 }
 
 function buildEvalSpec(cls, sub, term, rows, { inputs = false } = {}) {
+  // own columns (⚙️ / इ. ९ वी – १० वी): the school's format; term "year" = every सत्र side by side
+  if (sub.custom) return Columns.spec(cls, sub, rows, term.id === "year" ? cls.terms : [term]);
   const L = evalLayout(sub);
   if (!L.grouped) {
     // a subject with made-up parts: the parts, एकूण and श्रेणी
@@ -241,7 +243,7 @@ function evalTitles(cls, sub, term) {
   const teacher = sub.teacher || (!isClassTeacher(cls) || (cls.mySubjects || []).includes(sub.id) ? s.teacherName || "" : "");
   return {
     school: s.schoolName || "",
-    title: t("fmt.evalTitle", { c: classLabel(cls), y: s.academicYear || "" }),
+    title: t(sub.custom ? "cfg.evalTitle" : "fmt.evalTitle", { c: classLabel(cls), y: s.academicYear || "" }),
     line: `${t("subject")} : ${sub.name}     ${t("res.term")} : ${term.name}     ${t("fmt.subjectTeacher")} : ${teacher}`,
   };
 }
@@ -253,6 +255,8 @@ function buildMarkListSpec(cls, rows, { subjectIds, termIds, fields }) {
   // per subject: chosen parts (tools …), the आकारिक / संकलित totals ("g:ak", "g:sa"), एकूण, श्रेणी
   const colsFor = (sub) => {
     const out = [];
+    // own columns (इ. ९ वी / १० वी): the chosen columns themselves
+    if (sub.custom) for (const c of sub.components) if (fields.includes(c.id)) out.push({ kind: "comp", c });
     for (const g of partGroups(sub)) {
       const grouped = g.id === "ak" || g.id === "sa";
       const wantG = grouped && fields.includes("g:" + g.id);
