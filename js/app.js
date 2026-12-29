@@ -547,9 +547,15 @@ function openClassModal(existing, opts = {}) {
 
     <h4>📅 ${esc(t("cls.terms"))}</h4>
     <div class="terms-edit">
-      ${draft.terms.map((tm, i) => `<div class="term-chip"><input data-term="${i}" value="${esc(tm.name)}" />${draft.terms.length > 1 ? `<button class="icon-btn" data-trm="${i}">✕</button>` : ""}</div>`).join("")}
+      ${draft.terms.map((tm, i) => `<div class="term-chip"><input data-term="${i}" value="${esc(tm.name)}" placeholder="${esc((defaultTerms(lang)[i] || {}).name || t("cls.terms"))}" />${draft.terms.length > 1 ? `<button class="icon-btn" data-trm="${i}" title="${esc(t("trm.remove"))}">✕</button>` : ""}</div>`).join("")}
       <button class="btn btn-ghost btn-sm" id="addTerm">＋ ${esc(t("cls.addTerm"))}</button>
     </div>
+    ${(() => {
+      if (!existing) return "";
+      const gone = lostTerms(existing, lang).filter((x) => !draft.terms.some((d) => d.id === x.id));
+      return gone.length ? `<div class="note warn trm-lost">♻️ ${esc(t("trm.lostEdit"))}
+        <div class="row gap wrap mt">${gone.map((x) => `<button class="btn btn-primary btn-sm" data-trback="${esc(x.id)}">♻️ ${esc(x.name)} · ${esc(t("trm.marks", { n: fmt(x.count) }))}</button>`).join("")}</div></div>` : "";
+    })()}
 
     <div class="row space wrap mt"><h4>📚 ${esc(t("subjects"))}</h4>
       <div class="row gap wrap">
@@ -619,7 +625,33 @@ function openClassModal(existing, opts = {}) {
       draft.terms.push({ id: "t" + Date.now().toString(36), name: (lang === "mr" ? "सत्र " : "Term ") + n });
       redraw(m);
     });
-    m.querySelectorAll("[data-trm]").forEach((b) => b.addEventListener("click", () => { read(m); draft.terms.splice(+b.dataset.trm, 1); redraw(m); }));
+    m.querySelectorAll("[data-trm]").forEach((b) => b.addEventListener("click", () => {
+      read(m);
+      const i = +b.dataset.trm;
+      const tm = draft.terms[i];
+      const n = existing ? termMarkCount(existing, tm.id) : 0;
+      const name = tm.name || (defaultTerms(lang)[i] || {}).name || "";
+      if (!n) { draft.terms.splice(i, 1); redraw(m); return; }
+      // a सत्र with marks: say so plainly, "keep" is the big button; the marks are kept even if it is taken out
+      UI.modal({
+        title: "⚠️ " + t("trm.askTitle", { t: name }),
+        body: `<p>${esc(t("trm.askBody", { t: name, n: fmt(n) }))}</p><p class="muted small">${esc(t("trm.askSafe"))}</p>`,
+        actions: [
+          { label: t("trm.remove"), cls: "btn-danger", onClick: () => { draft.terms.splice(i, 1); redraw(m); } },
+          { label: "✔ " + t("trm.keep"), cls: "btn-primary" },
+        ],
+      });
+    }));
+    m.querySelectorAll("[data-trback]").forEach((b) => b.addEventListener("click", () => {
+      read(m);
+      const lost = lostTerms(existing, lang).find((x) => x.id === b.dataset.trback);
+      if (!lost) return;
+      const norm = (x) => String(x || "").replace(/\s+/g, "").toLowerCase();
+      if (!draft.terms.some((x) => x.id === lost.id || norm(x.name) === norm(lost.name))) draft.terms.splice(Math.min(lost.pos, draft.terms.length), 0, { id: lost.id, name: lost.name });
+      else { const d = draft.terms.find((x) => norm(x.name) === norm(lost.name)); if (d && d.id !== lost.id) d.back = lost.id; }
+      redraw(m);
+      UI.toast(t("trm.backSave", { t: lost.name }));
+    }));
     m.querySelectorAll('[data-f="type"]').forEach((sel) => sel.addEventListener("change", () => {
       read(m);
       const sub = draft.subjects[+sel.closest("tr").dataset.i];
@@ -707,11 +739,26 @@ function openClassModal(existing, opts = {}) {
         return false;
       }
       const subjects = draft.subjects.filter((x) => x.name && x.components.length);
-      const terms = draft.terms.filter((x) => x.name);
-      if (!terms.length) terms.push(...defaultTerms(lang));
+      // an empty name never takes a सत्र out (it gets its usual name back)
+      const terms = draft.terms.map((x, i) => ({ id: x.id, name: x.name || (defaultTerms(lang)[i] || {}).name || (lang === "mr" ? "सत्र " : "Term ") + (i + 1) }));
+      if (existing) {
+        // सत्र taken out: remember the name and place, the marks stay (they can be brought back)
+        existing.terms.forEach((tm, i) => { if (!terms.some((x) => x.id === tm.id) && termMarkCount(existing, tm.id)) rememberTerm(existing, tm, i); });
+        // a सत्र brought back into one made again with the same name
+        draft.terms.forEach((d, i) => { if (d.back) terms[i].back = d.back; });
+      }
       const data = { name: draft.name, division: draft.division, exam: draft.exam, role: draft.role, mySubjects: draft.mySubjects.filter((id) => subjects.some((x) => x.id === id)), subjects, terms, roleSet: true, notMine: false };
       let target = existing;
-      if (existing) Object.assign(existing, data);
+      if (existing) {
+        const back = terms.filter((x) => x.back);
+        for (const x of terms) delete x.back;
+        const removed = existing.terms.filter((tm) => !terms.some((x) => x.id === tm.id) && termMarkCount(existing, tm.id));
+        Object.assign(existing, data);
+        for (const x of back) restoreTerm(existing, x.back);
+        if (existing.oldTerms) existing.oldTerms = existing.oldTerms.filter((x) => !existing.terms.some((y) => y.id === x.id));
+        if (existing.oldTerms && !existing.oldTerms.length) delete existing.oldTerms;
+        if (removed.length) setTimeout(() => UI.toast(t("trm.removedToast", { t: removed.map((x) => x.name).join(", ") }), "ok", { label: "↶ " + t("undo"), onClick: () => { for (const x of removed) restoreTerm(existing, x.id); App.save(); App.render(); UI.toast(t("trm.backDone", { t: removed.map((x) => x.name).join(", ") })); } }), 400);
+      }
       else {
         target = newClass(data);
         s.classes.push(target);

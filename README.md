@@ -262,6 +262,10 @@ Android app too (Gmail there uses the phone's own Google sign-in – see "Androi
   The last heading row is the column names; the row "किती पैकी / सूत्र" takes a number (out of),
   a formula (=A+B, =A-B, =(A+B)/2, =SUM(A:D), =AVERAGE, =ROUND, =MAX, =MIN) or "नोंद"; a formula column can
   be the term total (★). Example rows work out live. Sheet, PDF and Excel use exactly these merged headings.
+- A सत्र removed by mistake: removing a सत्र that has marks asks first ("नको, ठेवा" is the big button), Save
+  shows ↶ Undo, and the marks are never deleted. While they are kept, the home and marks pages show
+  "♻️ … परत आणा" – one tap brings the सत्र back with all its marks (a सत्र made again with the same name is
+  joined to it). An empty सत्र name no longer removes the सत्र.
 - 📥 "तुमचा Excel नमुना आणा": upload the subject's Excel sheet a school already uses – the columns, merged
   headings, out of (max row, or "१० गुण" in a heading), formulas, converted columns, a column after the terms
   (e.g. नोंदवही → last term only) and whether the year shows सरासरी are made by themselves (preview first).

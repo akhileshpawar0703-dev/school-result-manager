@@ -16,6 +16,31 @@ function roleText(c) {
 
 /* ---------- the one-time question for a class ---------- */
 function roleAskHtml(cls) {
+  return lostTermsHtml(cls) + roleAskOnly(cls);
+}
+
+/* ---------- a सत्र taken out by mistake: shown on the home and marks pages until it is brought back ---------- */
+function lostTermsHtml(cls) {
+  if (!cls || cls.notMine) return "";
+  const lost = lostTerms(cls);
+  if (!lost.length) return "";
+  return `<div class="card trm-lost lost-banner">
+    <div><b>♻️ ${esc(t("trm.lostTitle"))}</b></div>
+    <p class="muted">${esc(t("trm.lostBody"))}</p>
+    <div class="row gap wrap">${lost.map((x) => `<button class="btn btn-primary btn-lg" data-trback="${esc(x.id)}">♻️ ${esc(t("trm.bringBack", { t: x.name }))} · ${esc(t("trm.marks", { n: fmt(x.count) }))}</button>`).join("")}</div>
+  </div>`;
+}
+function bindLostTerms(root, cls) {
+  root.querySelectorAll(".lost-banner [data-trback]").forEach((b) => b.addEventListener("click", () => {
+    const term = restoreTerm(cls, b.dataset.trback);
+    if (!term) return;
+    App.save();
+    App.render();
+    UI.toast(t("trm.backDone", { t: term.name }));
+  }));
+}
+
+function roleAskOnly(cls) {
   if (!cls || cls.roleSet) return "";
   const ui = (App.ui.roleAsk = App.ui.roleAsk || {});
   const open = ui[cls.id];
@@ -34,6 +59,7 @@ function roleAskHtml(cls) {
 }
 
 function bindRoleAsk(root, cls) {
+  if (cls) bindLostTerms(root, cls);
   if (!cls || cls.roleSet) return;
   const ui = App.ui.roleAsk;
   root.querySelector("#raYes")?.addEventListener("click", () => {

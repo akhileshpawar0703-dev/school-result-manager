@@ -1310,3 +1310,7 @@ table.xg { border-collapse: collapse; font-size: 14px; outline: none; user-selec
 .xi-prev td, .xi-prev th { min-width: 60px; height: 30px; }
 .xi-notes { margin: 8px 0; padding-left: 18px; color: var(--ink-2); font-size: 13px; }
 .xi-notes li { margin: 3px 0; }
+/* a सत्र taken out by mistake: its marks are kept, one tap brings it back */
+.lost-banner { border: 2px solid #86efac; background: #f0fdf4; display: grid; gap: 8px; }
+.lost-banner p { margin: 0; }
+.trm-lost .btn { white-space: normal; text-align: left; }

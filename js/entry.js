@@ -66,7 +66,7 @@ function viewEntryHub(root, cls) {
   const sub = col?.subject || null;
   const total = cls.students.length;
   const subjects = mySubjectsOf(cls);
-  const termId = e.termId || cls.terms[0].id;
+  const termId = cls.terms.some((x) => x.id === e.termId) ? e.termId : cls.terms[0].id;
   root.innerHTML = `
     <div class="page-head">
       <div><h2>${esc(t("nav.marks"))}</h2><p class="muted">${esc(t("entry.intro"))}</p></div>

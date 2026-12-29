@@ -334,6 +334,8 @@ function normalizeClass(c, lang = "mr") {
     notMine: !!c.notMine,   // a class the teacher does not work with (kept, but shown last)
     mySubjects: Array.isArray(c.mySubjects) ? c.mySubjects : [],
     terms: Array.isArray(c.terms) && c.terms.length ? c.terms.map((t, i) => ({ id: t.id || "t" + (i + 1), name: t.name || "" })) : defaultTerms(lang),
+    // सत्र taken out of the class: name and place kept, so the सत्र and its marks can be brought back
+    ...(Array.isArray(c.oldTerms) && c.oldTerms.length ? { oldTerms: c.oldTerms.filter((x) => x && x.id).map((x) => ({ id: String(x.id), name: String(x.name || ""), pos: +x.pos || 0, at: +x.at || 0 })) } : {}),
     subjects: (c.subjects || []).map((sub) => {
       const comps = Array.isArray(sub.components) && sub.components.length
         ? sub.components.map((k, i) => ({
@@ -714,4 +716,60 @@ function fmlMax(sub, c, termId) {
   const here = new Set(compsFor(sub, termId).map((x) => x.id)); // a column of another सत्र counts 0
   const v = fmlValues({ ...sub, components: sub.components }, null, (id) => { const x = sub.components.find((k) => k.id === id); return x && here.has(id) ? (x.info ? 0 : +x.max || 0) : 0; })[c.id];
   return typeof v === "number" ? v : 0;
+}
+
+
+/* ---------- a सत्र taken out by mistake: its marks are never deleted, so it can come back ---------- */
+/** how many marks are kept under a सत्र */
+function termMarkCount(cls, termId) {
+  let n = 0;
+  const pre = termId + ":";
+  for (const m of Object.values(cls.marks || {})) for (const [k, v] of Object.entries(m || {})) if (k.startsWith(pre) && v !== "" && v !== null && v !== undefined) n++;
+  return n;
+}
+/** सत्र whose marks are still kept but that are no longer in the class: [{id, name, count}] */
+function lostTerms(cls, lang = (typeof App !== "undefined" && App.state?.settings?.lang) || "mr") {
+  const have = new Set(cls.terms.map((x) => x.id));
+  const count = new Map();
+  for (const m of Object.values(cls.marks || {})) for (const [k, v] of Object.entries(m || {})) {
+    const tid = k.split(":")[0];
+    if (!have.has(tid) && k.includes(":") && v !== "" && v !== null && v !== undefined) count.set(tid, (count.get(tid) || 0) + 1);
+  }
+  const defs = defaultTerms(lang);
+  return [...count].map(([id, n]) => {
+    const old = (cls.oldTerms || []).find((x) => x.id === id);
+    const def = defs.find((x) => x.id === id);
+    return { id, count: n, name: old?.name || def?.name || (lang === "mr" ? "जुने सत्र" : "Old term"), pos: old ? old.pos : def ? defs.indexOf(def) : cls.terms.length };
+  }).sort((a, b) => a.pos - b.pos);
+}
+/** remember a सत्र that is being taken out (only when it has marks) */
+function rememberTerm(cls, term, pos) {
+  cls.oldTerms = (cls.oldTerms || []).filter((x) => x.id !== term.id);
+  cls.oldTerms.push({ id: term.id, name: term.name, pos, at: Date.now() });
+}
+/** bring a सत्र back with all its marks. If a new सत्र of the same name was made since, the two become one
+ *  (marks typed in the new one stay; the rest come from the old one). Returns the सत्र. */
+function restoreTerm(cls, termId) {
+  const lost = lostTerms(cls).find((x) => x.id === termId);
+  if (!lost || cls.terms.some((x) => x.id === termId)) return cls.terms.find((x) => x.id === termId) || null;
+  const norm = (x) => String(x || "").replace(/\s+/g, "").toLowerCase();
+  const same = cls.terms.find((x) => norm(x.name) === norm(lost.name));
+  let term;
+  if (same) {
+    const from = same.id + ":";
+    for (const m of Object.values(cls.marks || {})) for (const k of Object.keys(m || {})) {
+      if (!k.startsWith(from)) continue;
+      m[termId + k.slice(same.id.length)] = m[k];
+      delete m[k];
+    }
+    for (const sub of cls.subjects) for (const c of sub.components) if (c.terms) c.terms = [...new Set(c.terms.map((x) => (x === same.id ? termId : x)))];
+    same.id = termId;
+    term = same;
+  } else {
+    term = { id: termId, name: lost.name };
+    cls.terms.splice(Math.min(Math.max(0, lost.pos), cls.terms.length), 0, term);
+  }
+  cls.oldTerms = (cls.oldTerms || []).filter((x) => x.id !== termId);
+  if (!cls.oldTerms.length) delete cls.oldTerms;
+  return term;
 }
