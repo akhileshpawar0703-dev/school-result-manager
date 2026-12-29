@@ -103,6 +103,8 @@ const Columns = {
             ${Object.entries(SEC_FORMATS).map(([id, f]) => `<option value="${id}">${esc(lang === "mr" ? f.mr : f.en)}${fid === id ? " ✓" : ""}</option>`).join("")}
             <option value="aksa">${esc(t("cfg.readyAksa"))}</option>
           </select>
+          <button class="btn btn-ghost" id="cfImport" type="button">📥 ${esc(t("xi.button"))}</button>
+          <small class="muted">${esc(t("xi.buttonHelp"))}</small>
         </div>
         ${D.view === "sheet" ? `</details>` : ""}
         <div class="cf-sum" id="cfSum">${summary()}</div>
@@ -182,6 +184,16 @@ const Columns = {
         draw(m);
       }));
       m.querySelector(".xs-top-box")?.addEventListener("toggle", (e) => { D.topOpen = e.target.open; });
+      // 📥 the school's own Excel sheet → these columns and headings
+      const importXl = () => XLImport.pick(cls, (r) => {
+        D.cols = r.cols; D.grid = r.grid; D.finalAvg = r.finalAvg; D.toAksa = false;
+        D.view = App.ui.cfView = "sheet";
+        D.sa = D.sb = { r: r.grid.rows.length - 1, c: 0 };
+        draw(m);
+        UI.toast(t("xi.done"), "ok");
+      });
+      m.querySelector("#cfImport")?.addEventListener("click", () => { if (D.view === "form") read(m); importXl(); });
+      m.querySelector("#xgImport")?.addEventListener("click", importXl);
       m.querySelector("#cfFmt").addEventListener("change", (e) => {
         if (D.view === "form") read(m);
         const v = e.target.value;

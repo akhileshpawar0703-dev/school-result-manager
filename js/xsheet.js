@@ -76,6 +76,9 @@ const XSheet = {
           <button class="xg-b" id="xgMoveR" ${c2 < n - 1 && c1 === c2 ? "" : "disabled"}><span>▶</span>${esc(t("xs.moveR"))}</button>
           <button class="xg-b danger" id="xgColDel" ${n > c2 - c1 + 1 ? "" : "disabled"}><span>✕</span>${esc(t("xs.colDel"))}</button>
         </div>
+        <div class="xg-grp"><span class="xg-gl">${esc(t("xs.file"))}</span>
+          <button class="xg-b" id="xgImport" title="${esc(t("xi.buttonHelp"))}"><span>📥</span>${esc(t("xs.fromExcel"))}</button>
+        </div>
         <div class="xg-grp"><span class="xg-gl">${esc(t("xs.rows"))}</span>
           <button class="xg-b" id="xgRowA"><span>⤒</span>${esc(t("xs.rowAbove"))}</button>
           <button class="xg-b" id="xgRowB"><span>⤓</span>${esc(t("xs.rowBelow"))}</button>

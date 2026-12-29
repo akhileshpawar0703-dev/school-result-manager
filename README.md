@@ -262,6 +262,10 @@ Android app too (Gmail there uses the phone's own Google sign-in – see "Androi
   The last heading row is the column names; the row "किती पैकी / सूत्र" takes a number (out of),
   a formula (=A+B, =A-B, =(A+B)/2, =SUM(A:D), =AVERAGE, =ROUND, =MAX, =MIN) or "नोंद"; a formula column can
   be the term total (★). Example rows work out live. Sheet, PDF and Excel use exactly these merged headings.
+- 📥 "तुमचा Excel नमुना आणा": upload the subject's Excel sheet a school already uses – the columns, merged
+  headings, out of (max row, or "१० गुण" in a heading), formulas, converted columns, a column after the terms
+  (e.g. नोंदवही → last term only) and whether the year shows सरासरी are made by themselves (preview first).
+  Only the format is read; student names and marks in the file are not taken.
 - The subject sheet (screen, PDF, Excel with formulas) shows one सत्र or वार्षिक: both सत्र side by side,
   (अ+ब), सरासरी and श्रेणी. The final result keeps its layout, without आकारिक / संकलित for these subjects.
 

@@ -1305,3 +1305,8 @@ table.xg { border-collapse: collapse; font-size: 14px; outline: none; user-selec
   .xg-ribbon { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
   .xg-grp { flex: none; }
 }
+.cf-ready #cfImport { align-self: flex-start; }
+.xi-prev { font-size: 12px; }
+.xi-prev td, .xi-prev th { min-width: 60px; height: 30px; }
+.xi-notes { margin: 8px 0; padding-left: 18px; color: var(--ink-2); font-size: 13px; }
+.xi-notes li { margin: 3px 0; }
