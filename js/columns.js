@@ -26,7 +26,19 @@ const Columns = {
       sel: new Set(),         // columns picked (tap the letters) for a heading
       showTop: sub.components.some((c) => c.top),
       sample: [{}, {}],       // two example rows in the table (not saved)
+      grid: sub.grid ? JSON.parse(JSON.stringify(sub.grid)) : null, // headings typed and merged in 📊
+      sa: { r: 0, c: 0 }, sb: { r: 0, c: 0 },
     };
+    // 📊 needs the headings as cells: made from the columns the first time
+    const ensureGrid = () => {
+      if (D.grid && Grid.valid(D.grid, D.cols.length)) return;
+      const r = Grid.fromCols(D.cols, lang);
+      D.cols = r.cols;
+      D.grid = r.grid;
+      D.sa = D.sb = { r: r.grid.rows.length - 1, c: 0 };
+    };
+    // column names = the last heading row
+    const syncNames = () => { if (D.grid) D.cols.forEach((c, k) => { c.name = Grid.name(D.grid, k) || c.name; }); };
     const sameSub = (c) => c.subjects.find((x) => normHead(x.name) === normHead(sub.name));
     const otherClasses = App.state.classes.filter((c) => c !== cls && sameSub(c));
     const newId = () => "c" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
@@ -50,72 +62,20 @@ const Columns = {
         ${c.formula ? `
         <div class="cf-grid cf-fx">
           <label class="cf-wide">ƒx ${esc(t("fx.formula"))}<input data-f="formula" value="${esc(fx(c))}" placeholder="=A+B" spellcheck="false" autocomplete="off" /></label>
-          <label class="cf-wide">${esc(t("cfg.heading"))}<input data-f="group" list="cfGroups" value="${esc(c.group || "")}" placeholder="${esc(t("cfg.headingPh"))}" /></label>
+          ${D.grid ? "" : `<label class="cf-wide">${esc(t("cfg.heading"))}<input data-f="group" list="cfGroups" value="${esc(c.group || "")}" placeholder="${esc(t("cfg.headingPh"))}" /></label>`}
         </div>
         <div class="cf-bottom"><label class="check small"><input type="checkbox" data-f="isTotal" ${c.isTotal ? "checked" : ""}/> ${esc(t("fx.isTotal"))}</label>
           <span class="muted small">${esc(t("fx.max"))}: ${fmt(fmlMax({ components: D.cols }, c))}</span></div>` : `
         <div class="cf-grid">
           <label>${esc(t("cfg.outOf"))}<input type="number" min="0" step="any" inputmode="decimal" data-f="max" value="${c.info ? "" : esc(c.max)}" ${c.info ? "disabled" : ""} /></label>
           <label title="${esc(t("cfg.countsAsHelp"))}">${esc(t("cfg.countsAs"))}<input type="number" min="0" step="any" inputmode="decimal" data-f="out" value="${c.info || !isConverted(c) ? "" : esc(compOut(c))}" placeholder="${c.info ? "" : esc(c.max)}" ${c.info ? "disabled" : ""} /></label>
-          <label class="cf-wide">${esc(t("cfg.heading"))}<input data-f="group" list="cfGroups" value="${esc(c.group || "")}" placeholder="${esc(t("cfg.headingPh"))}" /></label>
+          ${D.grid ? "" : `<label class="cf-wide">${esc(t("cfg.heading"))}<input data-f="group" list="cfGroups" value="${esc(c.group || "")}" placeholder="${esc(t("cfg.headingPh"))}" /></label>`}
         </div>`}
         <div class="cf-bottom">
           ${cls.terms.length > 1 ? `<span class="cf-terms">${cls.terms.map((tm) => `<label class="chip ${allTerms || c.terms.includes(tm.id) ? "on" : ""}"><input type="checkbox" data-term="${tm.id}" ${allTerms || c.terms.includes(tm.id) ? "checked" : ""}/> ${esc(tm.name)}</label>`).join("")}</span>` : ""}
           ${c.formula ? "" : `<label class="check small"><input type="checkbox" data-f="info" ${c.info ? "checked" : ""}/> ${esc(t("cfg.info"))}</label>`}
         </div>
       </div>`;
-    };
-    /* ----- 📊 Excel-like table ----- */
-    const sampleVal = (si, c) => {
-      const v = D.sample[si][c.id];
-      if (v !== undefined) return v;
-      if (c.info) return "";
-      return Math.round((+c.max || 0) * (si === 0 ? 0.8 : 0.55));
-    };
-    const sampleRow = (si) => {
-      const fake = { components: D.cols };
-      const fv = fmlValues(fake, null, (id) => { const c = D.cols.find((x) => x.id === id); const v = sampleVal(si, c); return v === "" ? "" : +v; });
-      const tf = D.cols.find((c) => c.formula && c.isTotal);
-      const total = tf ? fv[tf.id] : round2(D.cols.filter((c) => !c.formula && !c.info).reduce((a, c) => { const v = sampleVal(si, c); return a + (v === "" ? 0 : partValue(c, +v)); }, 0));
-      return { fv, total };
-    };
-    const runs = (key) => {
-      // consecutive columns with the same heading → one wide cell
-      const out = [];
-      D.cols.forEach((c, i) => { const v = c[key] || ""; const last = out[out.length - 1]; if (last && v && last.v === v) last.n++; else out.push({ v, i, n: 1 }); });
-      return out;
-    };
-    const sheetHtml = () => {
-      const cur = D.cols[D.cur];
-      const samples = [0, 1].map(sampleRow);
-      const headRow = (key, label) => `<tr class="xs-h"><th class="xs-rowh">${esc(label)}</th>${runs(key).map((r) => `<td colspan="${r.n}" class="xs-hcell ${r.v ? "on" : ""}"><input data-xh="${key}" data-i="${r.i}" data-n="${r.n}" value="${esc(r.v)}" placeholder="—" aria-label="${esc(label)}" /></td>`).join("")}<td class="xs-auto"></td></tr>`;
-      return `
-        <div class="xs-bar">
-          <button class="btn btn-ghost btn-sm" id="xsAdd">＋ ${esc(t("fx.addCol"))}</button>
-          <button class="btn btn-ghost btn-sm" id="xsAddFx">＋ ƒx<span class="xl-long"> ${esc(t("fx.addFx"))}</span></button>
-          <button class="btn btn-ghost btn-sm" id="xsHead" ${D.sel.size ? "" : "disabled"}>🏷<span class="xl-long"> ${esc(t("fx.headSel", { n: fmt(D.sel.size) }))}</span><span class="xl-short"> ${esc(t("fx.headShort"))} (${fmt(D.sel.size)})</span></button>
-          <button class="btn btn-ghost btn-sm" id="xsTopRow">${D.showTop ? "➖" : "＋"} ${esc(t("fx.topRow"))}</button>
-          <span class="spacer"></span>
-          <button class="icon-btn" id="xsLeft" title="${esc(t("fx.left"))}" ${D.cur > 0 ? "" : "disabled"}>◀</button>
-          <button class="icon-btn" id="xsRight" title="${esc(t("fx.right"))}" ${D.cur < D.cols.length - 1 ? "" : "disabled"}>▶</button>
-          <button class="icon-btn danger" id="xsDel" title="${esc(t("delete"))}" ${D.cols.length > 1 ? "" : "disabled"}>🗑</button>
-        </div>
-        <div class="xs-fxbar">
-          <span class="xs-ref">${cur ? L(D.cur) : ""}</span><b class="xs-fxl">ƒx</b>
-          <input id="xsFx" value="${esc(cur ? fx(cur) : "")}" placeholder="${esc(cur && !cur.formula ? t("fx.typedPh") : "=A+B")}" spellcheck="false" autocomplete="off" aria-label="${esc(t("fx.formula"))}" />
-          <label class="check small ${cur?.formula ? "" : "dim"}"><input type="checkbox" id="xsTot" ${cur?.isTotal ? "checked" : ""} ${cur?.formula ? "" : "disabled"}/> ${esc(t("fx.isTotal"))}</label>
-        </div>
-        <p class="auth-err small" id="xsErr" role="alert"></p>
-        <div class="xs-wrap"><table class="xs">
-          <tr class="xs-letters"><th class="xs-rowh"></th>${D.cols.map((c, i) => `<th data-xcol="${i}" class="${D.sel.has(i) ? "sel" : ""} ${i === D.cur ? "cur" : ""}">${L(i)}</th>`).join("")}<th class="xs-auto">${esc(t("total"))}</th></tr>
-          ${D.showTop ? headRow("top", t("fx.topHead")) : ""}
-          ${headRow("group", t("cfg.heading"))}
-          <tr class="xs-name"><th class="xs-rowh">${esc(t("fx.name"))}</th>${D.cols.map((c, i) => `<td class="${i === D.cur ? "cur" : ""} ${c.formula ? "fml" : ""} ${c.info ? "info" : ""}"><input data-xname="${i}" value="${esc(c.name)}" placeholder="${esc(t("cfg.colName"))}" /></td>`).join("")}<td class="xs-auto"><b>${esc(t("total"))}</b></td></tr>
-          <tr class="xs-max"><th class="xs-rowh">${esc(t("cfg.outOf"))}</th>${D.cols.map((c, i) => `<td class="${i === D.cur ? "cur" : ""}">${c.formula ? `<span class="xs-calc">${fmt(fmlMax({ components: D.cols }, c))}</span>` : c.info ? `<span class="muted">${esc(t("cfg.infoShort"))}</span>` : `<input type="number" min="0" step="any" inputmode="decimal" data-xmax="${i}" value="${esc(c.max)}" />`}</td>`).join("")}<td class="xs-auto"><b>${fmt(subjectMax({ components: D.cols }))}</b></td></tr>
-          <tr class="xs-kind"><th class="xs-rowh">${esc(t("fx.kind"))}</th>${D.cols.map((c, i) => `<td class="${i === D.cur ? "cur" : ""}"><small>${c.formula ? `<code>${esc(fx(c))}</code>${c.isTotal ? " ★" : ""}` : c.info ? esc(t("cfg.infoShort")) : isConverted(c) ? `→ ${fmt(compOut(c))}` : esc(t("cfg.typed"))}${termsBadge(c) ? `<br><span class="xs-term">${esc(termsBadge(c))}</span>` : ""}</small></td>`).join("")}<td class="xs-auto"><small>${esc(D.cols.some((c) => c.isTotal) ? "★" : t("fx.autoSum"))}</small></td></tr>
-          ${[0, 1].map((si) => `<tr class="xs-sample"><th class="xs-rowh">${esc(t("fx.sample", { n: fmt(si + 1) }))}</th>${D.cols.map((c, i) => `<td class="${i === D.cur ? "cur" : ""} ${c.formula ? "fml" : ""}">${c.formula ? `<span class="xs-calc" data-xs="${si}:${c.id}">${esc(samples[si].fv[c.id] === "" ? "" : fmt(samples[si].fv[c.id]))}</span>` : `<input inputmode="decimal" data-xsample="${si}:${c.id}" value="${esc(sampleVal(si, c))}" />`}</td>`).join("")}<td class="xs-auto"><b data-xstot="${si}">${fmt(samples[si].total)}</b></td></tr>`).join("")}
-        </table></div>
-        <p class="muted small">💡 ${esc(t("fx.help"))}</p>`;
     };
     const summary = () => {
       const fake = { components: D.cols };
@@ -147,7 +107,8 @@ const Columns = {
         ${D.view === "sheet" ? `</details>` : ""}
         <div class="cf-sum" id="cfSum">${summary()}</div>
         <datalist id="cfGroups">${groups.map((g) => `<option value="${esc(g)}"></option>`).join("")}</datalist>
-        ${D.view === "sheet" ? sheetHtml() : `
+        ${D.view === "sheet" ? XSheet.html(D, cls) : `
+        ${D.grid ? `<p class="note small">📊 ${esc(t("xs.formNote"))}</p>` : ""}
         <div class="cf-cols" id="cfCols">${D.cols.map(colRow).join("")}</div>
         <div class="row gap wrap"><button class="btn btn-ghost btn-lg grow" id="cfAdd">＋ ${esc(t("cfg.add"))}</button><button class="btn btn-ghost btn-lg grow" id="cfAddFx">＋ ƒx ${esc(t("fx.addFx"))}</button></div>`}
         ${cls.terms.length > 1 ? `<label class="set-toggle mt"><input type="checkbox" id="cfAvg" ${D.finalAvg ? "checked" : ""}/><span class="sw"></span><span>${esc(t("cfg.finalAvg"))}</span></label>` : ""}
@@ -177,22 +138,28 @@ const Columns = {
             delete c.info;
           } else { c.max = 0; delete c.out; }
         }
-        const g = f("group").value.trim();
-        if (g) c.group = g; else delete c.group;
+        if (D.grid) Grid.setText(D.grid, D.grid.rows.length - 1, +row.dataset.i, c.name);
+        else { const g = f("group").value.trim(); if (g) c.group = g; else delete c.group; }
         const on = [...row.querySelectorAll("[data-term]")].filter((x) => x.checked).map((x) => x.dataset.term);
         if (!row.querySelector("[data-term]") || on.length === cls.terms.length || !on.length) delete c.terms; else c.terms = on;
       });
       return err;
     };
-    const draw = (m) => {
+    const draw = (m, o = {}) => {
       const keep = m.querySelector(".xs-wrap")?.scrollLeft;
+      const keepTop = m.querySelector(".modal-body").scrollTop;
       m.querySelector(".modal-body").innerHTML = body();
       if (keep !== undefined && m.querySelector(".xs-wrap")) m.querySelector(".xs-wrap").scrollLeft = keep;
+      m.querySelector(".modal-body").scrollTop = keepTop;
       bind(m);
+      if (o.focusTable) m.querySelector("#xgTable")?.focus({ preventScroll: true });
+      if (o.focusFx) { const f = m.querySelector("#xgFx"); if (f) { f.focus({ preventScroll: true }); if (o.fxText !== undefined) f.value = o.fxText; else f.select(); } }
+      // keep the chosen cell in sight
+      m.querySelector("#xgTable td.act")?.scrollIntoView({ block: "nearest", inline: "nearest" });
     };
     const addCol = (m, formula) => {
       if (D.view === "form") read(m);
-      const at = D.view === "sheet" ? D.cur + 1 : D.cols.length;
+      const at = D.cols.length; // (the 📊 table adds columns with its own buttons)
       const near = D.cols[at - 1];
       // a new marks column joins its neighbour's heading; a formula column stands on its own
       const c = { id: newId(), name: formula ? t("total") : "", max: formula ? 0 : 10, ...(!formula && near?.group ? { group: near.group } : {}), ...(!formula && near?.top ? { top: near.top } : {}), ...(near?.terms ? { terms: [...near.terms] } : {}) };
@@ -201,25 +168,17 @@ const Columns = {
         c.formula = prev.length ? fmlFromLetters(`=SUM(${L(prev[0].i)}:${L(prev[prev.length - 1].i)})`, D.cols) : "0";
       }
       D.cols.splice(at, 0, c);
+      if (D.grid) Grid.insertCol(D.grid, at, c.name);
       D.cur = at;
       draw(m);
-      if (D.view === "sheet") m.querySelector(formula ? "#xsFx" : `[data-xname="${at}"]`)?.focus();
-      else { const rows = m.querySelectorAll(".cf-col"); rows[at]?.scrollIntoView({ block: "center" }); rows[at]?.querySelector(formula ? '[data-f="formula"]' : ".cf-name")?.focus(); }
-    };
-    const refreshSheetNumbers = (m) => {
-      // sample results and totals without drawing the table again (typing stays smooth)
-      [0, 1].forEach((si) => {
-        const r = sampleRow(si);
-        m.querySelectorAll(`[data-xs^="${si}:"]`).forEach((el) => { const v = r.fv[el.dataset.xs.split(":")[1]]; el.textContent = v === "" || v === undefined ? "" : fmt(v); });
-        const tot = m.querySelector(`[data-xstot="${si}"]`); if (tot) tot.textContent = fmt(r.total);
-      });
-      m.querySelector("#cfSum").innerHTML = summary();
+      { const rows = m.querySelectorAll(".cf-col"); rows[at]?.scrollIntoView({ block: "center" }); rows[at]?.querySelector(formula ? '[data-f="formula"]' : ".cf-name")?.focus(); }
     };
     const bind = (m) => {
       m.querySelectorAll("[data-view]").forEach((b) => b.addEventListener("click", () => {
         if (D.view === "form") { const err = read(m); if (err) { UI.toast(err, "err"); return; } }
         else D.name = m.querySelector("#cfName").value.trim() || D.name;
         D.view = App.ui.cfView = b.dataset.view;
+        if (D.view === "sheet") ensureGrid();
         draw(m);
       }));
       m.querySelector(".xs-top-box")?.addEventListener("toggle", (e) => { D.topOpen = e.target.open; });
@@ -229,7 +188,9 @@ const Columns = {
         if (!v) return;
         if (v === "aksa") { const [ak, sa] = patternFor(classLevel(cls.name)); D.cols = subjectComponents(D.name, "tools", ak, sa, lang); D.toAksa = true; }
         else { D.cols = secFormatColumns(v, lang, cls.terms); D.finalAvg = !!SEC_FORMATS[v].avg; D.toAksa = false; }
-        D.cur = 0; D.sel.clear(); D.showTop = D.cols.some((c) => c.top);
+        D.cur = 0; D.showTop = D.cols.some((c) => c.top);
+        D.grid = null;
+        if (D.view === "sheet") ensureGrid();
         draw(m);
         UI.toast(t("cfg.readyDone"));
       });
@@ -238,91 +199,19 @@ const Columns = {
       if (D.view === "form") {
         m.querySelector("#cfAdd").addEventListener("click", () => addCol(m, false));
         m.querySelector("#cfAddFx").addEventListener("click", () => addCol(m, true));
-        m.querySelectorAll("[data-up]").forEach((b) => b.addEventListener("click", () => { read(m); const i = +b.dataset.up; [D.cols[i - 1], D.cols[i]] = [D.cols[i], D.cols[i - 1]]; draw(m); }));
-        m.querySelectorAll("[data-down]").forEach((b) => b.addEventListener("click", () => { read(m); const i = +b.dataset.down; [D.cols[i + 1], D.cols[i]] = [D.cols[i], D.cols[i + 1]]; draw(m); }));
-        m.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", () => { read(m); D.cols.splice(+b.dataset.del, 1); draw(m); }));
+        const swap = (i, j) => { [D.cols[i], D.cols[j]] = [D.cols[j], D.cols[i]]; if (D.grid) Grid.swapCols(D.grid, i, j); };
+        m.querySelectorAll("[data-up]").forEach((b) => b.addEventListener("click", () => { read(m); const i = +b.dataset.up; swap(i - 1, i); draw(m); }));
+        m.querySelectorAll("[data-down]").forEach((b) => b.addEventListener("click", () => { read(m); const i = +b.dataset.down; swap(i, i + 1); draw(m); }));
+        m.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", () => { read(m); const i = +b.dataset.del; D.cols.splice(i, 1); if (D.grid) Grid.deleteCol(D.grid, i); draw(m); }));
         m.querySelectorAll('[data-f="info"], [data-f="isTotal"]').forEach((x) => x.addEventListener("change", () => { read(m); if (x.dataset.f === "isTotal" && x.checked) { const me = D.cols[+x.closest(".cf-col").dataset.i]; D.cols.forEach((c) => { if (c !== me) delete c.isTotal; }); } draw(m); }));
         m.querySelectorAll("[data-term]").forEach((x) => x.addEventListener("change", () => x.closest(".chip")?.classList.toggle("on", x.checked)));
         m.querySelectorAll('[data-f="max"], [data-f="out"], [data-term], [data-f="formula"]').forEach((x) => x.addEventListener("change", () => { const err = read(m); if (err) UI.toast(err, "err"); m.querySelector("#cfSum").innerHTML = summary(); }));
         return;
       }
-      /* the table */
-      const err = (msg) => { const el = m.querySelector("#xsErr"); if (el) el.textContent = msg || ""; };
-      m.querySelector("#xsAdd").addEventListener("click", () => addCol(m, false));
-      m.querySelector("#xsAddFx").addEventListener("click", () => addCol(m, true));
-      m.querySelector("#xsTopRow").addEventListener("click", () => { D.showTop = !D.showTop; if (!D.showTop) D.cols.forEach((c) => delete c.top); draw(m); });
-      m.querySelector("#xsLeft").addEventListener("click", () => { const i = D.cur; [D.cols[i - 1], D.cols[i]] = [D.cols[i], D.cols[i - 1]]; D.cur--; D.sel.clear(); draw(m); });
-      m.querySelector("#xsRight").addEventListener("click", () => { const i = D.cur; [D.cols[i + 1], D.cols[i]] = [D.cols[i], D.cols[i + 1]]; D.cur++; D.sel.clear(); draw(m); });
-      m.querySelector("#xsDel").addEventListener("click", () => {
-        const c = D.cols[D.cur];
-        const users = D.cols.filter((x) => x.formula && x.formula.includes(`{${c.id}}`));
-        if (users.length) { err(t("fx.inUse", { c: users.map((x) => L(D.cols.indexOf(x))).join(", ") })); return; }
-        D.cols.splice(D.cur, 1); D.cur = Math.max(0, D.cur - 1); D.sel.clear(); draw(m);
-      });
-      m.querySelector("#xsHead").addEventListener("click", () => {
-        const idx = [...D.sel].sort((x, y) => x - y);
-        UI.modal({
-          title: "🏷 " + t("fx.headTitle"),
-          body: `<p class="muted">${esc(t("fx.headFor", { c: idx.map(L).join(", ") }))}</p><div class="form-row"><input id="xsHeadName" class="input-lg" list="cfGroups" value="${esc(D.cols[idx[0]].group || "")}" /></div>
-            ${D.showTop ? `<label class="check"><input type="checkbox" id="xsHeadTop"/> ${esc(t("fx.asTop"))}</label>` : ""}`,
-          actions: [{ label: t("cancel"), cls: "btn-ghost" }, { label: t("save"), cls: "btn-primary", onClick: (w) => {
-            const v = w.querySelector("#xsHeadName").value.trim();
-            const key = w.querySelector("#xsHeadTop")?.checked ? "top" : "group";
-            // the picked columns go next to each other under the heading
-            const picked = idx.map((i) => D.cols[i]);
-            const first = idx[0];
-            D.cols = D.cols.filter((c) => !picked.includes(c));
-            D.cols.splice(Math.min(first, D.cols.length), 0, ...picked);
-            for (const c of picked) { if (v) c[key] = v; else delete c[key]; }
-            D.sel.clear(); D.cur = first; draw(m);
-          } }],
-        });
-      });
-      m.querySelectorAll("[data-xcol]").forEach((th) => th.addEventListener("click", () => {
-        const i = +th.dataset.xcol;
-        D.sel.has(i) ? D.sel.delete(i) : D.sel.add(i);
-        D.cur = i;
-        draw(m);
-      }));
-      m.querySelectorAll("[data-xname]").forEach((x) => {
-        x.addEventListener("focus", () => { if (D.cur !== +x.dataset.xname) { D.cur = +x.dataset.xname; const v = x.selectionStart; draw(m); const n = m.querySelector(`[data-xname="${D.cur}"]`); n.focus(); try { n.setSelectionRange(v, v); } catch (e) { /* */ } } });
-        x.addEventListener("input", () => { D.cols[+x.dataset.xname].name = x.value; });
-      });
-      m.querySelectorAll("[data-xmax]").forEach((x) => x.addEventListener("change", () => { D.cols[+x.dataset.xmax].max = +x.value || 0; draw(m); }));
-      m.querySelectorAll("[data-xh]").forEach((x) => x.addEventListener("change", () => {
-        // a heading cell covers its columns: renaming it renames them all
-        const i = +x.dataset.i, n = +x.dataset.n, key = x.dataset.xh, v = x.value.trim();
-        for (let k = i; k < i + n; k++) { if (v) D.cols[k][key] = v; else delete D.cols[k][key]; }
-        draw(m);
-      }));
-      m.querySelectorAll("[data-xsample]").forEach((x) => x.addEventListener("input", () => {
-        const [si, id] = x.dataset.xsample.split(":");
-        D.sample[+si][id] = x.value.trim() === "" ? "" : x.value.replace(/[०-९]/g, (d) => "०१२३४५६७८९".indexOf(d));
-        refreshSheetNumbers(m);
-      }));
-      const fxIn = m.querySelector("#xsFx");
-      const applyFx = () => {
-        const c = D.cols[D.cur];
-        if (!c) return;
-        const v = fxIn.value.trim();
-        if (!v || v === "=") {
-          if (c.formula) { delete c.formula; delete c.isTotal; c.max = c.max || 10; draw(m); }
-          return;
-        }
-        if (!v.startsWith("=") && !c.formula) { err(t("fx.startEq")); return; }
-        try {
-          const f = fmlFromLetters(v, D.cols);
-          if (f.includes(`{${c.id}}`)) throw new Error(t("fx.self"));
-          c.formula = f; delete c.info; delete c.out; c.max = 0;
-          err("");
-          draw(m);
-        } catch (e) { err(`${L(D.cur)}: ${e.message}`); }
-      };
-      fxIn.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); applyFx(); } });
-      fxIn.addEventListener("change", applyFx);
-      m.querySelector("#xsTot").addEventListener("change", (e) => { const c = D.cols[D.cur]; D.cols.forEach((x) => delete x.isTotal); if (e.target.checked && c.formula) c.isTotal = true; draw(m); });
+      XSheet.bind(m, D, cls, (o) => draw(m, o), () => { XSheet.paintSamples(m, D); m.querySelector("#cfSum").innerHTML = summary(); });
     };
 
+    if (D.view === "sheet") ensureGrid();
     UI.modal({
       title: `⚙️ ${sub.name} – ${t("cfg.title")}`,
       wide: true,
@@ -335,6 +224,7 @@ const Columns = {
           cls: "btn-primary",
           onClick: (m) => {
             const ferr = D.view === "form" ? read(m) : ((D.name = m.querySelector("#cfName").value.trim() || D.name), "");
+            syncNames();
             if (D.view === "sheet") { D.finalAvg = m.querySelector("#cfAvg") ? m.querySelector("#cfAvg").checked : D.finalAvg; D.others = new Set([...m.querySelectorAll("[data-other]:checked")].map((x) => x.dataset.other)); }
             const err = ferr || Columns.check(D.cols);
             if (err) { UI.toast(err, "err"); return false; }
@@ -390,6 +280,7 @@ const Columns = {
     const put = (c, s) => {
       s.name = D.name;
       s.components = JSON.parse(JSON.stringify(D.cols));
+      if (D.grid && !D.toAksa) s.grid = JSON.parse(JSON.stringify(D.grid)); else delete s.grid;
       if (D.toAksa) { delete s.custom; delete s.finalAvg; }
       else { s.custom = true; s.finalAvg = D.finalAvg; }
       // marks of removed columns go away
@@ -448,57 +339,61 @@ const Columns = {
     const L = Columns.letters(lang);
     const year = terms.length > 1;
     const used = terms.filter((tm) => compsFor(sub, tm.id).length);
-    // 1. every column with its heading path: [second heading, heading, name, (typed | रूपांतर)]
-    const layout = [];
-    const termSpans = [];
-    used.forEach((tm, ti) => {
-      const letter = L[cls.terms.indexOf(tm)] || "";
-      const start = layout.length;
-      for (const b of Columns.blocks(sub, tm.id)) {
-        for (const c of b.comps) {
-          const base = [c.top || null, c.group || null];
-          if (c.formula) layout.push({ kind: "fml", c, tm, path: [...base, c.name, null], max: fmlMax(sub, c) });
-          else if (isConverted(c)) {
-            layout.push({ kind: "comp", c, tm, path: [...base, c.name, t("cfg.typed")], max: c.max });
-            layout.push({ kind: "conv", c, tm, path: [...base, c.name, t("cfg.conv", { n: fmt(compOut(c)) })], max: compOut(c) });
-          } else layout.push({ kind: "comp", c, tm, path: [...base, c.name, null], max: c.info ? "" : c.max });
+    let layout, head, D;
+    if (sub.grid) ({ layout, head, D } = Columns.gridHead(cls, sub, used, year, L));
+    else {
+      // 1. every column with its heading path: [second heading, heading, name, (typed | रूपांतर)]
+      layout = [];
+      const termSpans = [];
+      used.forEach((tm, ti) => {
+        const letter = L[cls.terms.indexOf(tm)] || "";
+        const start = layout.length;
+        for (const b of Columns.blocks(sub, tm.id)) {
+          for (const c of b.comps) {
+            const base = [c.top || null, c.group || null];
+            if (c.formula) layout.push({ kind: "fml", c, tm, path: [...base, c.name, null], max: fmlMax(sub, c) });
+            else if (isConverted(c)) {
+              layout.push({ kind: "comp", c, tm, path: [...base, c.name, t("cfg.typed")], max: c.max });
+              layout.push({ kind: "conv", c, tm, path: [...base, c.name, t("cfg.conv", { n: fmt(compOut(c)) })], max: compOut(c) });
+            } else layout.push({ kind: "comp", c, tm, path: [...base, c.name, null], max: c.info ? "" : c.max });
+          }
+          if (b.total) layout.push({ kind: "gtot", g: b.group, comps: b.comps, tm, path: [b.comps[0].top || null, b.group, t("total"), null], max: b.comps.filter((c) => !c.info && !c.formula).reduce((a, c) => a + compOut(c), 0) });
         }
-        if (b.total) layout.push({ kind: "gtot", g: b.group, comps: b.comps, tm, path: [b.comps[0].top || null, b.group, t("total"), null], max: b.comps.filter((c) => !c.info && !c.formula).reduce((a, c) => a + compOut(c), 0) });
-      }
-      if (!totalFormula(sub, tm.id)) layout.push({ kind: "ttot", tm, path: [year ? `${t("total")} (${letter})` : t("total"), null, null, null], max: subjectMax(sub, tm.id), all: true });
-      termSpans.push({ tm, ti, n: layout.length - start, text: year ? `${tm.name} (${letter})` : `${sub.name} – ${tm.name}` });
-    });
-    // 2. heading rows: drop levels nobody uses; a label reaches down to the next label of its column
-    const P = layout.map((x) => x.path);
-    const levels = [0, 1, 2, 3].filter((lv) => P.some((p) => p[lv]));
-    const D = Math.max(levels.length, 1);
-    const cellsOf = P.map((p) => {
-      const labs = levels.map((lv, k) => (p[lv] ? { k, text: p[lv] } : null)).filter(Boolean);
-      return labs.map((x, i) => ({ text: x.text, r0: i === 0 ? 0 : x.k, r1: i + 1 < labs.length ? labs[i + 1].k - 1 : D - 1 }));
-    });
-    const above = (j, r) => cellsOf[j].filter((c) => c.r1 < r).map((c) => c.text).join("|");
-    const head = Array.from({ length: D + 2 }, () => []);
-    head[0].push({ t: t("fmt.no"), rs: D + 2 }, { t: t("fmt.studentNameOne"), rs: D + 2, c: "left name-h" });
-    termSpans.forEach((s2) => head[0].push({ t: s2.text, cs: s2.n, c: `sub-h band-${s2.ti % 6}` }));
-    const bandOf = (j) => { let n = 0; for (const s2 of termSpans) { if (j < n + s2.n) return ` band-${s2.ti % 6}`; n += s2.n; } return ""; };
-    for (let r = 0; r < D; r++) {
-      for (let j = 0; j < layout.length; ) {
-        const cell = cellsOf[j].find((c) => c.r0 === r);
-        if (!cell) { j++; continue; }
-        let k = j + 1;
-        while (k < layout.length && bandOf(k) === bandOf(j)) {
-          const o = cellsOf[k].find((c) => c.r0 === r);
-          if (!o || o.text !== cell.text || o.r1 !== cell.r1 || above(k, r) !== above(j, r) || cell.r1 === D - 1) break;
-          k++;
+        if (!totalFormula(sub, tm.id)) layout.push({ kind: "ttot", tm, path: [year ? `${t("total")} (${letter})` : t("total"), null, null, null], max: subjectMax(sub, tm.id), all: true });
+        termSpans.push({ tm, ti, n: layout.length - start, text: year ? `${tm.name} (${letter})` : `${sub.name} – ${tm.name}` });
+      });
+      // 2. heading rows: drop levels nobody uses; a label reaches down to the next label of its column
+      const P = layout.map((x) => x.path);
+      const levels = [0, 1, 2, 3].filter((lv) => P.some((p) => p[lv]));
+      D = Math.max(levels.length, 1);
+      const cellsOf = P.map((p) => {
+        const labs = levels.map((lv, k) => (p[lv] ? { k, text: p[lv] } : null)).filter(Boolean);
+        return labs.map((x, i) => ({ text: x.text, r0: i === 0 ? 0 : x.k, r1: i + 1 < labs.length ? labs[i + 1].k - 1 : D - 1 }));
+      });
+      const above = (j, r) => cellsOf[j].filter((c) => c.r1 < r).map((c) => c.text).join("|");
+      head = Array.from({ length: D + 2 }, () => []);
+      head[0].push({ t: t("fmt.no"), rs: D + 2 }, { t: t("fmt.studentNameOne"), rs: D + 2, c: "left name-h" });
+      termSpans.forEach((s2) => head[0].push({ t: s2.text, cs: s2.n, c: `sub-h band-${s2.ti % 6}` }));
+      const bandOf = (j) => { let n = 0; for (const s2 of termSpans) { if (j < n + s2.n) return ` band-${s2.ti % 6}`; n += s2.n; } return ""; };
+      for (let r = 0; r < D; r++) {
+        for (let j = 0; j < layout.length; ) {
+          const cell = cellsOf[j].find((c) => c.r0 === r);
+          if (!cell) { j++; continue; }
+          let k = j + 1;
+          while (k < layout.length && bandOf(k) === bandOf(j)) {
+            const o = cellsOf[k].find((c) => c.r0 === r);
+            if (!o || o.text !== cell.text || o.r1 !== cell.r1 || above(k, r) !== above(j, r) || cell.r1 === D - 1) break;
+            k++;
+          }
+          const x = layout[j];
+          const bottom = cell.r1 === D - 1 && k - j === 1;
+          head[1 + r].push({ t: cell.text, rs: cell.r1 - cell.r0 + 1, cs: k - j,
+            c: (bottom ? "rot" : "") + bandOf(j) + (x.kind === "conv" && bottom ? " conv-h" : "") + (x.kind === "fml" && bottom ? " fml-h" : "") + ((x.kind === "gtot" || x.kind === "ttot") && bottom ? " tot-h" : "") + (x.all ? " all-h" : "") + (x.c?.info ? " info-h" : "") });
+          j = k;
         }
-        const x = layout[j];
-        const bottom = cell.r1 === D - 1 && k - j === 1;
-        head[1 + r].push({ t: cell.text, rs: cell.r1 - cell.r0 + 1, cs: k - j,
-          c: (bottom ? "rot" : "") + bandOf(j) + (x.kind === "conv" && bottom ? " conv-h" : "") + (x.kind === "fml" && bottom ? " fml-h" : "") + ((x.kind === "gtot" || x.kind === "ttot") && bottom ? " tot-h" : "") + (x.all ? " all-h" : "") + (x.c?.info ? " info-h" : "") });
-        j = k;
       }
+      for (let j = 0; j < layout.length; j++) head[D + 1].push({ t: layout[j].max ?? "", c: "max" + bandOf(j) });
     }
-    for (let j = 0; j < layout.length; j++) head[D + 1].push({ t: layout[j].max ?? "", c: "max" + bandOf(j) });
     // 3. after the सत्र: (अ+ब), सरासरी, श्रेणी
     const yMax = used.reduce((a, tm) => a + subjectMax(sub, tm.id), 0);
     const avg = year && sub.finalAvg !== false && used.length > 1;
@@ -545,6 +440,44 @@ const Columns = {
       return { cells, sid: r.student.id };
     });
     return { head, body, nameCol: 1, layout, used, yMax, avg };
+  },
+
+  /** headings typed and merged in the 📊 table: per सत्र only its columns (merges cut to fit) */
+  gridHead(cls, sub, used, year, L) {
+    const g = sub.grid;
+    const H = g.rows.length;
+    const layout = [];
+    const head = Array.from({ length: H + 2 }, () => []);
+    head[0].push({ t: t("fmt.no"), rs: H + 2 }, { t: t("fmt.studentNameOne"), rs: H + 2, c: "left name-h" });
+    used.forEach((tm, ti) => {
+      const band = ` band-${ti % 6}`;
+      const letter = L[cls.terms.indexOf(tm)] || "";
+      const keep = sub.components.map((c, k) => k).filter((k) => compsFor(sub, tm.id).includes(sub.components[k]));
+      const tf = totalFormula(sub, tm.id);
+      const cg = Grid.clip(g, keep);
+      const n = keep.length + (tf ? 0 : 1);
+      head[0].push({ t: year ? `${tm.name} (${letter})` : `${sub.name} – ${tm.name}`, cs: n, c: "sub-h" + band });
+      const covered = new Set();
+      for (let r = 0; r < H; r++) {
+        for (let k = 0; k < keep.length; k++) {
+          if (covered.has(`${r}:${k}`)) continue;
+          const m = cg.merges.find((x) => x.r === r && x.c === k);
+          const rs = m ? m.rs : 1, cs = m ? m.cs : 1;
+          for (let rr = r; rr < r + rs; rr++) for (let kk = k; kk < k + cs; kk++) covered.add(`${rr}:${kk}`);
+          const c = sub.components[keep[k]];
+          const bottom = r + rs === H && cs === 1;
+          head[1 + r].push({ t: cg.rows[r][k], rs, cs, c: (bottom ? "rot" : "") + band + (bottom && c.formula ? " fml-h" : "") + (bottom && c.isTotal ? " tot-h all-h" : "") + (bottom && c.info ? " info-h" : "") });
+        }
+        if (r === 0 && !tf) head[1].push({ t: year ? `${t("total")} (${letter})` : t("total"), rs: H, c: "rot tot-h all-h" + band });
+      }
+      for (const k of keep) {
+        const c = sub.components[k];
+        layout.push(c.formula ? { kind: "fml", c, tm } : { kind: "comp", c, tm });
+        head[H + 1].push({ t: c.formula ? fmlMax(sub, c, tm.id) : c.info ? "" : c.max, c: "max" + band });
+      }
+      if (!tf) { layout.push({ kind: "ttot", tm, all: true }); head[H + 1].push({ t: subjectMax(sub, tm.id), c: "max" + band }); }
+    });
+    return { layout, head, D: H };
   },
 
   /** a saved formula ({id}) as an Excel formula for one row; empty when nothing is typed */

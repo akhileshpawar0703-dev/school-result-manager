@@ -356,6 +356,7 @@ function normalizeClass(c, lang = "mr") {
         passPercent: sub.passPercent ?? (sub.pass && sub.max ? Math.round((sub.pass / sub.max) * 100) : null),
         components: comps,
         ...(sub.custom ? { custom: true } : {}),        // own columns (इ. ९ वी / १० वी नमुने): no आकारिक / संकलित
+        ...(sub.custom && Grid.valid(sub.grid, comps.length) ? { grid: { rows: sub.grid.rows.map((r) => r.map((x) => String(x ?? ""))), merges: sub.grid.merges.map((m) => ({ r: +m.r, c: +m.c, rs: +m.rs, cs: +m.cs })) } } : {}), // heading cells typed and merged like Excel
         ...(sub.finalAvg !== undefined ? { finalAvg: !!sub.finalAvg } : {}), // वार्षिक: (अ+ब) ÷ सत्र = सरासरी
         ...(sub.teacher ? { teacher: String(sub.teacher) } : {}),
       };
@@ -487,7 +488,7 @@ function colGroups(sub, termId) {
 /** maximum marks of a subject in a सत्र (all सत्र columns when no termId) */
 function subjectMax(sub, termId) {
   const tf = totalFormula(sub, termId);
-  if (tf) return fmlMax(sub, tf);
+  if (tf) return fmlMax(sub, tf, termId);
   return compsFor(sub, termId).reduce((a, c) => a + compOut(c), 0);
 }
 /** maximum for a heading row shared by all सत्र: one number, or "45 / 55" when the सत्र differ */
@@ -708,8 +709,9 @@ function totalFormula(sub, termId) {
   return compsFor(sub, termId).find((c) => c.formula && c.isTotal) || null;
 }
 /** maximum of a formula column: the formula worked out with every column at its maximum */
-function fmlMax(sub, c) {
+function fmlMax(sub, c, termId) {
   if (c.max) return +c.max;
-  const v = fmlValues({ ...sub, components: sub.components }, null, (id) => { const x = sub.components.find((k) => k.id === id); return x ? (x.info ? 0 : +x.max || 0) : 0; })[c.id];
+  const here = new Set(compsFor(sub, termId).map((x) => x.id)); // a column of another सत्र counts 0
+  const v = fmlValues({ ...sub, components: sub.components }, null, (id) => { const x = sub.components.find((k) => k.id === id); return x && here.has(id) ? (x.info ? 0 : +x.max || 0) : 0; })[c.id];
   return typeof v === "number" ? v : 0;
 }

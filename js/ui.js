@@ -120,7 +120,7 @@ const UI = {
     });
     wrap.querySelector("[data-close]").addEventListener("click", close);
     wrap.addEventListener("mousedown", (e) => { if (e.target === wrap && !sticky) close(); }); // sticky: a tap outside does not lose the edits
-    wrap.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+    wrap.addEventListener("keydown", (e) => { if (e.key === "Escape" && !sticky) close(); });
     root.appendChild(wrap);
     const first = wrap.querySelector("input, select, textarea");
     if (first) setTimeout(() => first.focus(), 30);
