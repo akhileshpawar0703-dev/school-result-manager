@@ -38,9 +38,10 @@ function computeResults(cls, settings) {
       const tr = { subjects: {}, total: 0, max: 0, entered: 0, needed: 0 };
       for (const sub of cls.subjects) {
         const comps = compsFor(sub, term.id);
-        const counted = comps.filter((c) => !c.info); // a note column (time, distance …) is not in the total
+        const counted = comps.filter((c) => !c.info && !c.formula); // notes (time, distance …) and formulas are not typed in
         const sr = { comps: {}, total: 0, max: subjectMax(sub, term.id), entered: 0, absent: false, cgroups: {} };
         for (const comp of comps) {
+          if (comp.formula) continue;
           const v = m[colKey(term.id, sub.id, comp.id)];
           sr.comps[comp.id] = v;
           if (comp.info) continue;
@@ -48,6 +49,13 @@ function computeResults(cls, settings) {
           else if (typeof v === "number") { sr.entered++; sr.total += partValue(comp, v); }
         }
         sr.total = round2(sr.total);
+        // formula columns (=A+B …); one of them can be the सत्र total
+        if (comps.some((c) => c.formula)) {
+          const fv = fmlValues(sub, term.id, (id) => sr.comps[id]);
+          Object.assign(sr.comps, fv);
+          const tf = totalFormula(sub, term.id);
+          if (tf) sr.total = typeof fv[tf.id] === "number" ? fv[tf.id] : 0;
+        }
         sr.none = !counted.length; // this subject has nothing in this सत्र
         sr.complete = !sr.none && sr.entered === counted.length;
         // own columns: total of each heading (इतिहास, भूगोल, अंतर्गत …)

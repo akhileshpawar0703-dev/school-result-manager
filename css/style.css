@@ -1211,3 +1211,49 @@ body:not(.auth-mode) #authRoot { display: none; }
 @media (max-width: 600px) { .cf-grid { grid-template-columns: 1fr 1fr; } .cf-grid .cf-wide { grid-column: 1 / -1; } }
 .evaltable .conv, .evaltable .conv-h { background: color-mix(in srgb, var(--primary-50) 60%, transparent); color: var(--ink-2); }
 .evaltable td.info input, .evaltable .info-h { font-style: italic; }
+
+/* ---------- ⚙️ editor: Excel-like table ---------- */
+.cf-tabs { margin-bottom: 12px; display: flex; }
+.cf-tabs button { flex: 1; }
+.cf-col.fml { border-color: var(--primary-600); background: color-mix(in srgb, var(--primary-50) 70%, transparent); }
+.cf-fx input { font-family: ui-monospace, Menlo, Consolas, monospace; }
+.cf-no { font-size: 14px; }
+.xs-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+.xs-bar .spacer { flex: 1; }
+.xs-fxbar { display: flex; align-items: center; gap: 8px; border: 2px solid var(--line); border-radius: 12px; padding: 4px 10px; background: var(--card); flex-wrap: wrap; }
+.xs-fxbar:focus-within { border-color: var(--primary-600); }
+.xs-ref { min-width: 30px; text-align: center; font-weight: 800; color: var(--primary-600); background: var(--primary-50); border-radius: 8px; padding: 4px 6px; }
+.xs-fxl { font-style: italic; color: var(--muted); }
+#xsFx { flex: 1 1 200px; border: 0; outline: none; font: 1.05rem ui-monospace, Menlo, Consolas, monospace; padding: 8px 0; background: transparent; }
+.xs-fxbar .dim { opacity: .45; }
+.xs-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; margin-top: 6px; }
+table.xs { border-collapse: collapse; min-width: 100%; font-size: 14px; }
+.xs th, .xs td { border: 1px solid var(--line); padding: 0; text-align: center; min-width: 74px; height: 38px; }
+.xs .xs-rowh { min-width: 92px; background: var(--primary-50); font-size: 12px; font-weight: 600; text-align: left; padding: 0 8px; position: sticky; left: 0; z-index: 1; }
+.xs-letters th { background: #eef2f7; cursor: pointer; font-weight: 700; user-select: none; }
+.xs-letters th.sel { background: var(--primary-600); color: #fff; }
+.xs td.cur, .xs-letters th.cur { box-shadow: inset 0 0 0 2px var(--primary-600); }
+.xs input { width: 100%; height: 38px; border: 0; background: transparent; text-align: center; font: inherit; padding: 0 4px; min-width: 0; }
+.xs input:focus { outline: 2px solid var(--primary-600); background: #fff; }
+.xs-hcell.on { background: color-mix(in srgb, var(--primary-50) 80%, transparent); font-weight: 700; }
+.xs-hcell input { font-weight: inherit; }
+.xs-name input { font-weight: 600; }
+.xs td.fml { background: color-mix(in srgb, var(--green-50) 70%, transparent); }
+.xs td.info { background: repeating-linear-gradient(45deg, transparent 0 6px, rgba(0,0,0,.03) 6px 12px); }
+.xs-calc { font-weight: 700; color: var(--green); }
+.xs-kind code { font-size: 11px; color: var(--primary-600); }
+.xs-term { font-size: 10px; color: var(--muted); }
+.xs .xs-auto { background: #f8fafc; min-width: 70px; }
+.evaltable .fml, .evaltable .fml-h { background: color-mix(in srgb, var(--green-50) 60%, transparent); }
+.xs-top-box { margin-bottom: 8px; }
+.xl-short { display: none; }
+@media (max-width: 600px) {
+  .xl-long { display: none; }
+  .xl-short { display: inline; }
+  .xs-bar { gap: 4px; }
+  .xs-bar .spacer { display: none; }
+  .cf-sum { font-size: 13px; gap: 4px; }
+  .cf-sum-t { padding: 4px 8px; }
+  .xs th, .xs td { min-width: 64px; }
+  .xs .xs-rowh { min-width: 74px; font-size: 11px; }
+}

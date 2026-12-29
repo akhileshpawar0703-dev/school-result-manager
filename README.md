@@ -256,6 +256,9 @@ Android app too (Gmail there uses the phone's own Google sign-in – see "Androi
   "note only" columns (time, distance – not in the total), and which सत्र a column belongs to.
 - New इ. ९ वी / १० वी classes get ready formats (भाषा, गणित, विज्ञान व तंत्रज्ञान, सामाजिक शास्त्रे,
   आरोग्य व शारीरिक शिक्षण, जलसुरक्षा, संरक्षणशास्त्र); existing 9th/10th classes: "इ. ९–१० नमुने वापरा".
+- ⚙️ has two tabs: 📝 simple form, and 📊 Excel table – column letters A, B, C…, heading rows (pick columns,
+  🏷 heading; a second "big heading" row), names, out of, a formula bar (=A+B, =A-B, =(A+B)/2, =SUM(A:D),
+  =AVERAGE(A,B), =ROUND(E/2), =MAX/MIN), "this is the term total", and example rows that work out live.
 - The subject sheet (screen, PDF, Excel with formulas) shows one सत्र or वार्षिक: both सत्र side by side,
   (अ+ब), सरासरी and श्रेणी. The final result keeps its layout, without आकारिक / संकलित for these subjects.
 

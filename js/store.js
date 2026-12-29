@@ -343,6 +343,9 @@ function normalizeClass(c, lang = "mr") {
           ...(k.group ? { group: String(k.group) } : {}),
           ...(k.info ? { info: true } : {}),
           ...(Array.isArray(k.terms) && k.terms.length ? { terms: k.terms.map(String) } : {}),
+          ...(k.formula ? { formula: String(k.formula) } : {}),   // worked out: =A+B …
+          ...(k.formula && k.isTotal ? { isTotal: true } : {}),    // this formula is the सत्र total
+          ...(k.top ? { top: String(k.top) } : {}),                // a second heading, above "group"
         }))
         : [{ id: "m", name: cn.m, max: +sub.max || 100 }]; // old single-marks subject
       return {
@@ -455,6 +458,7 @@ function compsFor(sub, termId) {
 }
 /** marks a column counts as: its own max, or the converted max (e.g. typed out of 10, counts out of 5); 0 for a note */
 function compOut(c) {
+  if (c.formula) return 0; // a formula column is worked out, not added (unless it is the सत्र total)
   return c.info ? 0 : c.out !== undefined && c.out !== null && c.out !== "" ? +c.out : +c.max || 0;
 }
 /** the typed mark as it counts (converted) */
@@ -463,12 +467,16 @@ function partValue(c, v) {
   const out = compOut(c);
   return out !== +c.max && +c.max ? Math.round(((v * out) / c.max) * 100) / 100 : v;
 }
-const isConverted = (c) => !c.info && compOut(c) !== +c.max;
+const isConverted = (c) => !c.info && !c.formula && compOut(c) !== +c.max;
+/** columns marks are typed in (not formulas) */
+function inputComps(sub, termId) {
+  return compsFor(sub, termId).filter((c) => !c.formula);
+}
 /** headings of a subject's own columns, in order: [{name, comps, max}] (only columns that count) */
 function colGroups(sub, termId) {
   const out = [];
   for (const c of compsFor(sub, termId)) {
-    if (!c.group || c.info) continue;
+    if (!c.group || c.info || c.formula) continue;
     let g = out.find((x) => x.name === c.group);
     if (!g) out.push((g = { name: c.group, comps: [], max: 0 }));
     g.comps.push(c);
@@ -478,6 +486,8 @@ function colGroups(sub, termId) {
 }
 /** maximum marks of a subject in a सत्र (all सत्र columns when no termId) */
 function subjectMax(sub, termId) {
+  const tf = totalFormula(sub, termId);
+  if (tf) return fmlMax(sub, tf);
   return compsFor(sub, termId).reduce((a, c) => a + compOut(c), 0);
 }
 /** maximum for a heading row shared by all सत्र: one number, or "45 / 55" when the सत्र differ */
@@ -510,7 +520,7 @@ function columnsOf(cls, { termId, subjectIds } = {}) {
     if (termId && term.id !== termId) continue;
     for (const sub of cls.subjects) {
       if (subjectIds && !subjectIds.includes(sub.id)) continue;
-      for (const comp of compsFor(sub, term.id)) out.push(getColumn(cls, colKey(term.id, sub.id, comp.id)));
+      for (const comp of inputComps(sub, term.id)) out.push(getColumn(cls, colKey(term.id, sub.id, comp.id)));
     }
   }
   return out;
@@ -541,4 +551,165 @@ function sortByRoll(a, b) {
   const na = parseFloat(a.roll), nb = parseFloat(b.roll);
   if (!isNaN(na) && !isNaN(nb) && na !== nb) return na - nb;
   return String(a.roll).localeCompare(String(b.roll), undefined, { numeric: true });
+}
+
+/* ---------- formulas in own columns: =A+B, =(A+B)/2, =SUM(A:D), =ROUND(E/2) ----------
+   Letters are the subject's columns in order (A = first). Saved with column ids ({id}), so moving a column
+   does not break a formula. No eval(): a small parser. */
+const FML_FUNCS = { SUM: 1, AVERAGE: 1, AVG: 1, ROUND: 1, MAX: 1, MIN: 1, ABS: 1 };
+function colLetter(i) {
+  let s = "";
+  i++;
+  while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); }
+  return s;
+}
+function letterIndex(l) {
+  let n = 0;
+  for (const ch of l.toUpperCase()) n = n * 26 + (ch.charCodeAt(0) - 64);
+  return n - 1;
+}
+/** text → tree; refs as column ids. Throws Error(message) for a wrong formula. */
+function parseFormula(text, comps) {
+  const src = String(text || "").replace(/[०-९]/g, (d) => "०१२३४५६७८९".indexOf(d)).replace(/[×✕]/g, "*").replace(/÷/g, "/").replace(/^\s*=/, "").trim();
+  if (!src) throw new Error(t("fx.empty"));
+  let i = 0;
+  const peek = () => { while (src[i] === " ") i++; return src[i]; };
+  const ref = () => {
+    if (peek() === "{") { const j = src.indexOf("}", i); const id = src.slice(i + 1, j); i = j + 1; if (!comps.some((c) => c.id === id)) throw new Error(t("fx.badRef", { r: "?" })); return id; }
+    const m = /^[A-Za-z]+/.exec(src.slice(i));
+    if (!m) return null;
+    const idx = letterIndex(m[0]);
+    if (!comps[idx]) throw new Error(t("fx.badRef", { r: m[0].toUpperCase() }));
+    i += m[0].length;
+    return comps[idx].id;
+  };
+  const primary = () => {
+    const ch = peek();
+    if (ch === "(") { i++; const e = expr(); if (peek() !== ")") throw new Error(t("fx.bracket")); i++; return e; }
+    const num = /^\d+(\.\d+)?|^\.\d+/.exec(src.slice(i));
+    if (num) { i += num[0].length; return { t: "n", v: +num[0] }; }
+    const fn = /^([A-Za-z]+)\s*\(/.exec(src.slice(i));
+    if (fn && FML_FUNCS[fn[1].toUpperCase()]) {
+      i += fn[0].length;
+      const args = [];
+      if (peek() !== ")") {
+        for (;;) {
+          const save = i;
+          const a = ref();
+          if (a && peek() === ":") { i++; const b = ref(); if (!b) throw new Error(t("fx.range")); args.push({ t: "rg", a, b }); }
+          else { i = save; args.push(expr()); }
+          if (peek() === ",") { i++; continue; }
+          break;
+        }
+      }
+      if (peek() !== ")") throw new Error(t("fx.bracket"));
+      i++;
+      return { t: "f", name: fn[1].toUpperCase() === "AVG" ? "AVERAGE" : fn[1].toUpperCase(), args };
+    }
+    const r = ref();
+    if (r) return { t: "r", id: r };
+    throw new Error(t("fx.unknown", { s: src.slice(i, i + 6) || "…" }));
+  };
+  const factor = () => { if (peek() === "-") { i++; return { t: "neg", x: factor() }; } if (peek() === "+") { i++; } return primary(); };
+  const term = () => { let l = factor(); while (peek() === "*" || peek() === "/") { const o = src[i++]; l = { t: "op", o, l, r: factor() }; } return l; };
+  const expr = () => { let l = term(); while (peek() === "+" || peek() === "-") { const o = src[i++]; l = { t: "op", o, l, r: term() }; } return l; };
+  const tree = expr();
+  if (peek() !== undefined) throw new Error(t("fx.unknown", { s: src.slice(i, i + 6) }));
+  return tree;
+}
+/** ids used by a tree (ranges expanded by column order) */
+function fmlRefs(tree, comps, out = []) {
+  if (!tree) return out;
+  if (tree.t === "r") out.push(tree.id);
+  else if (tree.t === "rg") { let a = comps.findIndex((c) => c.id === tree.a), b = comps.findIndex((c) => c.id === tree.b); if (a > b) [a, b] = [b, a]; for (let k = a; k <= b; k++) out.push(comps[k].id); }
+  else if (tree.t === "op") { fmlRefs(tree.l, comps, out); fmlRefs(tree.r, comps, out); }
+  else if (tree.t === "neg") fmlRefs(tree.x, comps, out);
+  else if (tree.t === "f") tree.args.forEach((a) => fmlRefs(a, comps, out));
+  return out;
+}
+/** value of a tree; val(id) gives a number (missing = 0) */
+function fmlEval(tree, comps, val) {
+  const ev = (n) => {
+    if (n.t === "n") return n.v;
+    if (n.t === "r") return val(n.id);
+    if (n.t === "neg") return -ev(n.x);
+    if (n.t === "op") { const a = ev(n.l), b = ev(n.r); return n.o === "+" ? a + b : n.o === "-" ? a - b : n.o === "*" ? a * b : b === 0 ? 0 : a / b; }
+    if (n.t === "f") {
+      const list = [];
+      for (const a of n.args) if (a.t === "rg") fmlRefs(a, comps).forEach((id) => list.push(val(id))); else list.push(ev(a));
+      if (n.name === "SUM") return list.reduce((x, y) => x + y, 0);
+      if (n.name === "AVERAGE") return list.length ? list.reduce((x, y) => x + y, 0) / list.length : 0;
+      if (n.name === "MAX") return list.length ? Math.max(...list) : 0;
+      if (n.name === "MIN") return list.length ? Math.min(...list) : 0;
+      if (n.name === "ABS") return Math.abs(list[0] || 0);
+      if (n.name === "ROUND") { const d = Math.max(0, Math.min(4, Math.round(list[1] || 0))); const p = 10 ** d; return Math.round((list[0] || 0) * p) / p; }
+    }
+    return 0;
+  };
+  const v = ev(tree);
+  return Number.isFinite(v) ? Math.round(v * 100) / 100 : 0;
+}
+/** saved form ({id}) → letters for the teacher */
+function fmlToLetters(f, comps) {
+  return "=" + String(f || "").replace(/^=/, "").replace(/\{([^}]+)\}/g, (m, id) => { const k = comps.findIndex((c) => c.id === id); return k < 0 ? "?" : colLetter(k); });
+}
+/** the teacher's letters → saved form ({id}); throws for a wrong formula */
+function fmlFromLetters(text, comps) {
+  parseFormula(text, comps); // throws for a wrong formula
+  // keep the teacher's own writing; only column letters become ids (function names like SUM stay)
+  const src = String(text).replace(/[०-९]/g, (d) => "०१२३४५६७८९".indexOf(d)).replace(/[×✕]/g, "*").replace(/÷/g, "/").replace(/^\s*=/, "").trim();
+  return src.replace(/\{[^}]*\}|[A-Za-z]+(?=\s*\()|[A-Za-z]+/g, (tok) => {
+    if (tok.startsWith("{") || FML_FUNCS[tok.toUpperCase()]) return tok.startsWith("{") ? tok : tok.toUpperCase();
+    const c = comps[letterIndex(tok)];
+    return c ? `{${c.id}}` : tok;
+  });
+}
+function fmlFromLettersTree(text, comps) {
+  const tree = parseFormula(text, comps);
+  const w = (n) => {
+    if (n.t === "n") return String(n.v);
+    if (n.t === "r") return `{${n.id}}`;
+    if (n.t === "rg") return `{${n.a}}:{${n.b}}`;
+    if (n.t === "neg") return `-${w(n.x)}`;
+    if (n.t === "op") return `(${w(n.l)}${n.o}${w(n.r)})`;
+    if (n.t === "f") return `${n.name}(${n.args.map(w).join(",")})`;
+    return "";
+  };
+  return w(tree).replace(/^\((.*)\)$/, "$1");
+}
+/** one subject's formula values in a सत्र: {id: value | "" | "AB"}; vals(id) = typed value */
+function fmlValues(sub, termId, typed) {
+  const comps = sub.components;
+  const out = {}, busy = new Set();
+  const get = (id) => {
+    const c = comps.find((x) => x.id === id);
+    if (!c) return "";
+    if (!c.formula) return typed(id);
+    if (id in out) return out[id];
+    if (busy.has(id)) return ""; // a formula that uses itself
+    busy.add(id);
+    let res = "";
+    try {
+      const tree = parseFormula(c.formula, comps);
+      const refs = fmlRefs(tree, comps);
+      const vs = refs.map(get);
+      if (refs.length && vs.every((v) => v === "" || v === undefined)) res = "";
+      else if (refs.length && vs.every((v) => v === "AB")) res = "AB";
+      else res = fmlEval(tree, comps, (rid) => { const v = get(rid); return typeof v === "number" ? v : 0; });
+    } catch (e) { res = ""; }
+    busy.delete(id);
+    return (out[id] = res);
+  };
+  for (const c of compsFor(sub, termId)) if (c.formula) get(c.id);
+  return out;
+}
+/** the column that is the सत्र total (a formula column marked "एकूण"), if any */
+function totalFormula(sub, termId) {
+  return compsFor(sub, termId).find((c) => c.formula && c.isTotal) || null;
+}
+/** maximum of a formula column: the formula worked out with every column at its maximum */
+function fmlMax(sub, c) {
+  if (c.max) return +c.max;
+  const v = fmlValues({ ...sub, components: sub.components }, null, (id) => { const x = sub.components.find((k) => k.id === id); return x ? (x.info ? 0 : +x.max || 0) : 0; })[c.id];
+  return typeof v === "number" ? v : 0;
 }

@@ -15,7 +15,7 @@ const Entry = {
     const sub = cls.subjects.find((s) => s.id === e.subjectId);
     if (!sub) return null;
     if (!cls.terms.some((tm) => tm.id === e.termId)) e.termId = cls.terms[0]?.id;
-    const comps = compsFor(sub, e.termId);
+    const comps = inputComps(sub, e.termId);
     if (!comps.some((c) => c.id === e.compId)) e.compId = comps[0]?.id;
     if (!e.compId) return null; // nothing to enter for this subject in this सत्र
     return getColumn(cls, colKey(e.termId, sub.id, e.compId));
@@ -33,7 +33,7 @@ const Entry = {
     let n = 0;
     for (const st of cls.students) {
       const m = cls.marks[st.id] || {};
-      const comps = compsFor(sub, termId).filter((c) => !c.info);
+      const comps = inputComps(sub, termId).filter((c) => !c.info);
       if (comps.length && comps.every((c) => (m[colKey(termId, sub.id, c.id)] ?? "") !== "")) n++;
     }
     return n;
@@ -100,7 +100,7 @@ function viewEntryHub(root, cls) {
           ${subjects.map((x) => {
             const n = Entry.subjectProgress(cls, x, termId);
             const parts = x.custom
-              ? `${fmt(compsFor(x, termId).filter((c) => !c.info).length)} ${esc(t("cfg.cols"))} · ${esc(t("total"))} ${fmt(subjectMax(x, termId))}`
+              ? `${fmt(inputComps(x, termId).filter((c) => !c.info).length)} ${esc(t("cfg.cols"))} · ${esc(t("total"))} ${fmt(subjectMax(x, termId))}`
               : partGroups(x).map((c) => `${esc(c.name)} ${fmt(c.max)}`).join(" + ");
             return `<div class="subj-wrap"><button class="subj-card ${x.id === e.subjectId ? "active" : ""}" data-subj="${x.id}">
               <b>${esc(x.name)}</b>
@@ -125,7 +125,7 @@ function viewEntryHub(root, cls) {
         <h3>${esc(t("entry.chooseWay"))}${col ? ` – <span class="accent">${esc(col.name)}</span> <small class="muted">${col.info ? esc(t("cfg.infoShort")) : "/ " + fmt(col.max)}</small>` : ""}</h3>
         ${col ? "" : `<p class="muted">👆 ${esc(t("entry.pickFirst"))}</p>`}
         <div class="way-grid">
-          ${sub && compsFor(sub, termId).length > 1 ? `<button class="way-card way-main" data-way="sheet"><span>📋</span><div><b>${esc(t("fmt.waySheet"))}</b><small>${esc(t("fmt.waySheetHelp", { s: sub.name, n: fmt(compsFor(sub, termId).length) }))}</small></div></button>` : ""}
+          ${sub && inputComps(sub, termId).length > 1 ? `<button class="way-card way-main" data-way="sheet"><span>📋</span><div><b>${esc(t("fmt.waySheet"))}</b><small>${esc(t("fmt.waySheetHelp", { s: sub.name, n: fmt(inputComps(sub, termId).length) }))}</small></div></button>` : ""}
           <button class="way-card" data-way="roll" ${col ? "" : "disabled"}><span>⌨️</span><div><b>${esc(t("entry.wayRoll"))}</b><small>${esc(t("entry.wayRollHelp"))}</small></div></button>
           <button class="way-card" data-way="upload" ${col ? "" : "disabled"}><span>📄</span><div><b>${esc(t("entry.wayUpload"))}</b><small>${esc(t("entry.wayUploadHelp"))}</small></div></button>
           <button class="way-card" data-way="scan" ${col ? "" : "disabled"}><span>📷</span><div><b>${esc(t("entry.wayScan"))}</b><small>${esc(t("entry.wayScanHelp"))}</small></div></button>
@@ -177,7 +177,7 @@ function viewEntryHub(root, cls) {
     e.termId = termId;
     // first part that still has empty marks
     const sb = cls.subjects.find((x) => x.id === e.subjectId);
-    const comps = compsFor(sb, termId);
+    const comps = inputComps(sb, termId);
     if (!comps.length) { e.subjectId = null; UI.toast(t("cfg.noneThisTerm"), "warn"); return App.render(); }
     const firstEmpty = comps.find((c) => Entry.progress(cls, getColumn(cls, colKey(termId, sb.id, c.id))) < total);
     e.compId = (firstEmpty || comps[0]).id;
@@ -208,7 +208,7 @@ function partPickerHtml(cls, sub, termId, compId, total) {
   const progress = (c) => Entry.progress(cls, getColumn(cls, colKey(termId, sub.id, c.id)));
   if (sub.custom || !gs.every((g) => g.id === "ak" || g.id === "sa")) {
     // a subject with its own columns (⚙️): one button per column of this सत्र, under its heading
-    const comps = compsFor(sub, termId);
+    const comps = inputComps(sub, termId);
     if (comps.length < 2) return "";
     return `<h3 class="mt">${esc(t("entry.choosePart"))} – <span class="accent">${esc(sub.name)}</span></h3>
       <div class="sub-opts">${comps.map((c) => `<button class="sub-opt ${c.id === compId ? "active" : ""} ${c.info ? "info" : ""}" data-comp="${c.id}">${c.group ? `<small class="opt-grp">${esc(c.group)}</small>` : ""}<b>${esc(c.name)}</b><small>${c.info ? esc(t("cfg.infoShort")) : esc(t("fmt.outOf", { n: fmt(c.max) })) + (isConverted(c) ? " → " + fmt(compOut(c)) : "")} · ${fmt(progress(c))}/${fmt(total)}</small></button>`).join("")}</div>
@@ -451,7 +451,7 @@ function viewRollSummary(root, cls, sub) {
   const ab = rows.filter((st) => cls.marks[st.id]?.[sub.id] === "AB");
   const done = rows.length - empty.length;
   // the next part of this subject that still has empty marks (next tool, then लेखी / तोंडी)
-  const comps = compsFor(sub.subject, sub.term.id);
+  const comps = inputComps(sub.subject, sub.term.id);
   const at = comps.findIndex((c) => c.id === sub.comp.id);
   const next = [...comps.slice(at + 1), ...comps.slice(0, at)].find((c) => rows.some((st) => (cls.marks[st.id]?.[colKey(sub.term.id, sub.subject.id, c.id)] ?? "") === ""));
   root.innerHTML = `
